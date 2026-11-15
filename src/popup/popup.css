@@ -75,3 +75,4 @@ textarea { resize: vertical; }
 .history td { padding: 6px 2px; border-bottom: 1px solid var(--line); }
 .history .num { text-align: right; white-space: nowrap; font-family: var(--mono); }
 .about { margin-top: 18px; }
+[data-send-form], [data-review-box], [data-sent], [data-show-box], [data-unlock-form] { display: grid; gap: 8px; }

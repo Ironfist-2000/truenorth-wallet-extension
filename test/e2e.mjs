@@ -12,6 +12,13 @@ if (!CLI || !DATADIR) { console.error('usage: node test/e2e.mjs <truenorth-cli> 
 const cli = (...a) => execFileSync(CLI, ['-regtest', `-datadir=${DATADIR}`, '-rpcwallet=core', ...a]).toString().trim();
 const mine = (n = 1) => cli('generatetoaddress', String(n), cli('getnewaddress'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// waits until the element is visible (and, if given, its text contains `has`, or is non-empty for
+// has = ''); false on timeout. No code strings: the extension's CSP rightly forbids eval.
+const until = (pg, sel, has = null, timeout = 20000) => pg.waitForFunction(({ sel, has }) => {
+  const el = document.querySelector(sel);
+  if (!el || el.hidden || el.offsetParent === null) return false;
+  return has === null || (has === '' ? el.textContent.length > 0 : el.textContent.includes(has));
+}, { sel, has }, { timeout }).then(() => true, () => false);
 let failures = 0;
 const ok = (name, cond, extra = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${extra ? ' -- ' + extra : ''}`); if (!cond) failures++; };
 
@@ -60,7 +67,7 @@ ok('short password refused', (await p.textContent('[data-pw-error]')).includes('
 await p.fill('[data-pw]', 'e2e password 1'); await p.fill('[data-pw2]', 'e2e password 1'); await p.click('[data-save]');
 await p.waitForFunction(() => (document.querySelector('[data-address]')?.textContent || '').length > 0, null, { timeout: 60000 });
 const address = await p.textContent('[data-address]');
-ok('wallet open with a receive address', address.startsWith('bcrt1p') || address.startsWith('rnorth1'), address);
+ok('wallet open with a post-quantum receive address', address.startsWith('bcrt1z'), address);
 ok('QR code drawn', (await p.$$('[data-qr] svg')).length === 1);
 const stored = await worker.evaluate(() => chrome.storage.local.get(null));
 ok('only the encrypted vault is on disk', JSON.stringify(stored).indexOf(words.split(' ')[0] + ' ') < 0 && !!stored.vault?.data);
@@ -78,9 +85,9 @@ ok('receive address moved on after the payment', (await p.textContent('[data-add
 const shop = cli('getnewaddress', '', 'bech32m');
 await p.click('[data-tab="send"]');
 await p.fill('[data-to-address]', shop); await p.fill('[data-amount]', '1,5'); await p.click('[data-review]');
-ok('comma amount refused', await p.isVisible('[data-send-error]'));
+ok('comma amount refused', await until(p, '[data-send-error]'));
 await p.fill('[data-amount]', '9'); await p.click('[data-review]');
-ok('too much refused', (await p.textContent('[data-send-error]')).includes('Not enough'));
+ok('too much refused', await until(p, '[data-send-error]', 'Not enough'));
 await p.fill('[data-amount]', '1.25'); await p.click('[data-review]');
 await p.waitForSelector('[data-review-box]:not([hidden])');
 ok('review shows 1.25 NORTH', (await p.textContent('[data-r-amount]')) === '1.25 NORTH');
@@ -90,8 +97,12 @@ mine();
 ok('the shop received exactly 1.25', cli('getreceivedbyaddress', shop) === '1.25000000', cli('getreceivedbyaddress', shop));
 
 // ---- transactions
-await p.click('[data-tab="history"]');
-await p.waitForFunction(() => document.querySelectorAll('[data-history] tr').length >= 2, null, { timeout: 30000 }).catch(() => {});
+let rowsSeen = 0;
+for (let i = 0; i < 20 && rowsSeen < 2; i++) {
+  await p.click('[data-tab="history"]');
+  await sleep(2000);
+  rowsSeen = (await p.$$('[data-history] tr')).length;
+}
 const rows = await p.$$eval('[data-history] tr', (l) => l.map((r) => r.textContent));
 ok('transactions list the payment in and out', rows.some((r) => r.includes('Received') && r.includes('+5')) && rows.some((r) => r.includes('Sent') && r.includes('−1.25')), JSON.stringify(rows));
 
@@ -106,6 +117,7 @@ for (let i = 0; i < 40; i++) {
 }
 await p.click('[data-tab="send"]');
 await p.fill('[data-to-address]', all); await p.click('[data-max]');
+await p.waitForFunction(() => document.querySelector('[data-amount]').value !== '', null, { timeout: 20000 });
 const maxAmount = await p.inputValue('[data-amount]');
 await p.click('[data-review]'); await p.waitForSelector('[data-review-box]:not([hidden])');
 const total = await p.textContent('[data-r-total]');
@@ -120,10 +132,10 @@ await p.waitForSelector('[data-view="locked"]:not([hidden])');
 ok('locked: no wallet data on screen', (await p.textContent('[data-address]')) === '' && (await p.textContent('[data-spendable]')) === '–');
 ok('locked: words gone from the session', !(await worker.evaluate(() => chrome.storage.session.get(null))).unlocked);
 await p.fill('[data-unlock-pw]', 'nope'); await p.click('[data-unlock]');
-ok('wrong password refused', await p.isVisible('[data-unlock-error]'));
+ok('wrong password refused', await until(p, '[data-unlock-error]'));
 // restore -> cancel must go back to the unlock screen, never to "create a new wallet"
 await p.click('[data-view="locked"] [data-to="restore"]');
-ok('restore warns it replaces the saved wallet', await p.isVisible('[data-restore-replaces]'));
+ok('restore warns it replaces the saved wallet', await until(p, '[data-restore-replaces]'));
 await p.click('[data-view="restore"] [data-to="welcome"]');
 await p.waitForSelector('[data-view="locked"]:not([hidden])');
 ok('cancelling restore returns to unlock', true);
@@ -134,8 +146,9 @@ ok('unlocked with the password', true);
 // ---- settings: show words
 await p.click('[data-to="settings"]');
 await p.fill('[data-show-pw]', 'nope'); await p.click('[data-show-words]');
-ok('show words: wrong password refused', await p.isVisible('[data-show-error]'));
+ok('show words: wrong password refused', await until(p, '[data-show-error]'));
 await p.fill('[data-show-pw]', 'e2e password 1'); await p.click('[data-show-words]');
+await until(p, '[data-shown-words]');
 ok('show words: the same 12 words', (await p.$$eval('[data-shown-words] li', (l) => l.map((x) => x.textContent))).join(' ') === words);
 
 // ---- auto-lock: fire the alarm now
@@ -149,6 +162,7 @@ ok('auto-lock locks the wallet', true);
 // ---- remove, then restore the same wallet from its words
 await p.fill('[data-unlock-pw]', 'e2e password 1'); await p.click('[data-unlock]');
 await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+await until(p, '[data-address]', '', 60000);
 const receiveBefore = await p.textContent('[data-address]');
 await p.click('[data-to="settings"]');
 ok('remove is disabled until confirmed', await p.isDisabled('[data-forget]'));
@@ -156,9 +170,9 @@ await p.check('[data-forget-sure]'); await p.click('[data-forget]');
 await p.waitForSelector('[data-view="welcome"]:not([hidden])');
 ok('removed: vault deleted', !(await worker.evaluate(() => chrome.storage.local.get(null))).vault);
 await p.click('[data-view="welcome"] [data-to="restore"]');
-await p.fill('[data-restore-words]', 'abandon ' + words.split(' ').slice(1).join(' '));
+await p.fill('[data-restore-words]', 'notaword ' + words.split(' ').slice(1).join(' '));   // not on the word list, so never valid
 await p.click('[data-restore]');
-ok('bad words refused', await p.isVisible('[data-restore-error]'));
+ok('bad words refused', await until(p, '[data-restore-error]'));
 await p.fill('[data-restore-words]', words.toUpperCase().replaceAll(' ', '   '));
 await p.click('[data-restore]');
 await p.fill('[data-pw]', 'e2e password 2'); await p.fill('[data-pw2]', 'e2e password 2'); await p.click('[data-save]');

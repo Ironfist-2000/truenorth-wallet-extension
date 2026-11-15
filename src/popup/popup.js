@@ -46,14 +46,16 @@ for (const b of document.querySelectorAll('[data-to]')) {
 
 // ---------------------------------------------------------------- create, check, restore
 
-q('[data-to="create"]').addEventListener('click', () => {
-  if (!pendingWords) pendingWords = newWords();
-  q('[data-create-words]').replaceChildren(...pendingWords.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
-});
+for (const b of document.querySelectorAll('[data-to="create"]')) {   // "Create" and "Show the words again"
+  b.addEventListener('click', () => {
+    if (!pendingWords) pendingWords = newWords();
+    q('[data-create-words]').replaceChildren(...pendingWords.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
+  });
+}
 for (const b of document.querySelectorAll('[data-to="welcome"]')) b.addEventListener('click', () => { pendingWords = null; });
-q('[data-to="restore"]').addEventListener('click', async () => {
-  q('[data-restore-replaces]').hidden = !(await W.hasVault());
-});
+for (const b of document.querySelectorAll('[data-to="restore"]')) {   // from welcome and from the unlock screen
+  b.addEventListener('click', async () => { q('[data-restore-replaces]').hidden = !(await W.hasVault()); });
+}
 
 q('[data-create-written]').addEventListener('click', () => {
   // ask for 4 of the 12, in order, so a skipped or misordered paper copy is caught
@@ -198,7 +200,7 @@ q('[data-copy]').addEventListener('click', async () => {
 function tab(name) {
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const p of document.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== name;
-  if (name === 'history' && state) loadHistory();
+  if (name === 'history' && wallet) reload();   // re-scan first: reload() then builds the list with any new change address
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { tab(b.dataset.tab); touchSession(); });
 
