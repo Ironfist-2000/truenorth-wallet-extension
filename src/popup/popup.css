@@ -1,0 +1,77 @@
+/* The tncoin.xyz look: dark-first "gold leaf on night", one gold accent, Sora / IBM Plex. */
+@font-face { font-family: "Sora"; font-weight: 700; font-display: swap; src: url(fonts/sora-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Sora"; font-weight: 800; font-display: swap; src: url(fonts/sora-latin-800-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url(fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url(fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; font-display: swap; src: url(fonts/ibm-plex-mono-latin-600-normal.woff2) format("woff2"); }
+
+:root {
+  --bg: #0d0c0a; --surface: #16140f; --raise: #1e1b14; --fg: #f2ede1; --muted: #a69d88; --line: #2c281e;
+  --gold: #e5b53e; --gold-ink: #f0c95c; --gold-soft: #2a2213; --on-gold: #17120a; --danger: #f2a39b;
+  --display: "Sora", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f4f0; --surface: #ffffff; --raise: #efece4; --fg: #1b1912; --muted: #625b4b; --line: #ddd8cc;
+    --gold: #a8790f; --gold-ink: #7d5a08; --gold-soft: #f6ecd2; --on-gold: #17120a; --danger: #b3261e;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+body { width: 360px; min-height: 480px; margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--body); }
+[hidden] { display: none !important; }
+a { color: var(--gold-ink); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+h1 { font: 700 19px/1.2 var(--display); letter-spacing: -0.01em; margin: 4px 0 6px; }
+h2 { font: 700 14px/1.2 var(--display); margin: 18px 0 4px; }
+p { margin: 6px 0; }
+.top { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.brand { display: flex; align-items: center; gap: 8px; font: 800 16px/1 var(--display); }
+.brand img { width: 22px; height: 22px; }
+.net { font: 600 10px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; padding: 4px 6px; border-radius: 999px; border: 1px solid var(--danger); color: var(--danger); }
+.spacer { flex: 1; }
+main { padding: 14px; }
+main section { display: grid; gap: 8px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.warn { font-weight: 600; padding: 10px 12px; border-radius: 8px; background: var(--gold-soft); color: var(--fg); }
+.error { color: var(--danger); margin: 0; }
+.mono, code { font-family: var(--mono); }
+label { display: grid; gap: 4px; }
+label.check { display: flex; align-items: center; gap: 8px; }
+input:not([type="checkbox"]), textarea { font: 500 14px/1.4 var(--mono); padding: 8px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); width: 100%; min-width: 0; }
+textarea { resize: vertical; }
+.btn { font: 600 14px/1.2 var(--body); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--raise); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--gold); }
+.btn.primary { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.btn.danger { color: var(--danger); }
+.btn.link { background: none; border: 0; padding: 4px 0; color: var(--gold-ink); font-weight: 400; text-decoration: underline; text-align: left; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.icon { display: inline-flex; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: var(--raise); color: var(--fg); cursor: pointer; }
+.icon svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.words { columns: 2; margin: 0; padding: 10px 12px 10px 34px; font: 500 15px/1.8 var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.checks { display: grid; gap: 8px; }
+.balance { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.label { font: 600 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.amount { font: 600 26px/1.15 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin-top: 6px; }
+.amount small { font: 500 13px var(--mono); color: var(--muted); }
+.tabs { display: flex; gap: 4px; margin-top: 4px; }
+.tabs button { flex: 1; border: 1px solid var(--line); background: none; color: var(--fg); padding: 7px 4px; border-radius: 6px; cursor: pointer; font: inherit; }
+.tabs button[aria-selected="true"] { font-weight: 600; border-color: var(--gold); background: var(--gold-soft); }
+[data-pane] { display: grid; gap: 8px; margin-top: 6px; }
+.qr { width: 190px; justify-self: center; background: #fff; padding: 8px; border-radius: 6px; }
+.qr svg { width: 100%; height: auto; display: block; }
+.addrrow { display: flex; align-items: center; gap: 8px; }
+.address { overflow-wrap: anywhere; flex: 1; min-width: 0; font-size: 12px; }
+.amountrow { display: flex; align-items: flex-end; gap: 8px; }
+.amountrow label { flex: 1; min-width: 0; }
+.review { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0; }
+.review dd { margin: 0; overflow-wrap: anywhere; }
+.history { width: 100%; border-collapse: collapse; }
+.history td { padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.history .num { text-align: right; white-space: nowrap; font-family: var(--mono); }
+.about { margin-top: 18px; }

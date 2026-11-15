@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>TrueNorth Wallet</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="top">
+    <span class="brand"><img src="icons/32.png" alt="" /><span data-name>TrueNorth Wallet</span></span>
+    <span class="net" data-net hidden>regtest</span>
+    <span class="spacer"></span>
+    <button class="icon" type="button" data-to="settings" data-when-open hidden title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+    </button>
+    <button class="icon" type="button" data-lock data-when-open hidden title="Lock" aria-label="Lock">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+    </button>
+  </header>
+
+  <main>
+    <!-- ======================================================== no wallet yet -->
+    <section data-view="welcome" hidden>
+      <h1>A NORTH wallet in your browser</h1>
+      <p class="muted">Your wallet is 12 recovery words. They're encrypted with your password and never leave this browser; payments are signed right here.</p>
+      <button class="btn primary" type="button" data-to="create">Create a new wallet</button>
+      <button class="btn" type="button" data-to="restore">Restore from recovery words</button>
+    </section>
+
+    <section data-view="create" hidden>
+      <h1>Your 12 recovery words</h1>
+      <p class="warn">Write them on paper, in order. Anyone who sees them can take your NORTH, and nobody can recover them for you.</p>
+      <ol class="words" data-create-words></ol>
+      <button class="btn primary" type="button" data-create-written>I've written them down</button>
+      <button class="btn link" type="button" data-to="welcome">Cancel</button>
+    </section>
+
+    <section data-view="check" hidden>
+      <h1>Check your words</h1>
+      <p class="muted">Type these words from your paper copy.</p>
+      <div class="checks" data-check-inputs></div>
+      <p class="error" data-check-error hidden>That doesn't match. Check your paper copy.</p>
+      <button class="btn primary" type="button" data-check>Continue</button>
+      <button class="btn link" type="button" data-to="create">Show the words again</button>
+    </section>
+
+    <section data-view="restore" hidden>
+      <h1>Restore a wallet</h1>
+      <p class="muted">Your 12 words, in order, separated by spaces. They also work in the tncoin.xyz web wallet and Northbound.</p>
+      <p class="warn" data-restore-replaces hidden>This replaces the wallet saved in this browser. Only continue if you have that wallet's 12 words (or it's the same wallet).</p>
+      <textarea data-restore-words rows="4" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+      <p class="error" data-restore-error hidden>These aren't 12 valid recovery words. Check the spelling and order.</p>
+      <button class="btn primary" type="button" data-restore>Continue</button>
+      <button class="btn link" type="button" data-to="welcome">Cancel</button>
+    </section>
+
+    <section data-view="password" hidden>
+      <h1>Choose a password</h1>
+      <p class="muted">It unlocks the wallet in this browser. It can't recover your wallet; only your 12 words can.</p>
+      <label>Password (at least 8 characters)<input type="password" data-pw autocomplete="new-password" /></label>
+      <label>Password again<input type="password" data-pw2 autocomplete="new-password" /></label>
+      <p class="error" data-pw-error hidden></p>
+      <button class="btn primary" type="button" data-save>Save and open the wallet</button>
+    </section>
+
+    <section data-view="locked" hidden>
+      <h1>Unlock your wallet</h1>
+      <form data-unlock-form>
+        <label>Password<input type="password" data-unlock-pw autocomplete="current-password" /></label>
+        <p class="error" data-unlock-error hidden>Wrong password.</p>
+        <button class="btn primary" type="submit" data-unlock>Unlock</button>
+      </form>
+      <button class="btn link" type="button" data-to="restore">Forgot your password? Restore from your words</button>
+    </section>
+
+    <!-- ======================================================== open wallet -->
+    <section data-view="open" hidden>
+      <div class="balance">
+        <span class="label">Spendable</span>
+        <span class="amount"><span data-spendable>–</span> <small>NORTH</small></span>
+        <span class="muted small" data-pending></span>
+        <span class="muted small" data-indexing hidden>The explorer is still catching up; balances may be behind.</span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="receive" aria-selected="true">Receive</button>
+        <button type="button" role="tab" data-tab="send">Send</button>
+        <button type="button" role="tab" data-tab="history">Transactions</button>
+      </nav>
+
+      <div data-pane="receive">
+        <div class="qr" data-qr></div>
+        <div class="addrrow">
+          <code class="address" data-address></code>
+          <button class="icon" type="button" data-copy title="Copy address" aria-label="Copy address">
+            <svg data-copy-icon viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>
+            <svg data-copied-icon viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" hidden><path d="M5 12l5 5L20 7" /></svg>
+          </button>
+        </div>
+        <p class="muted small">A new address appears after each payment you receive. Payments show up once they're in a block, about 2 minutes.</p>
+      </div>
+
+      <div data-pane="send" hidden>
+        <div data-send-form>
+          <label>Pay to (a NORTH address)<input type="text" data-to-address autocomplete="off" spellcheck="false" class="mono" /></label>
+          <div class="amountrow">
+            <label>Amount in NORTH<input type="text" data-amount inputmode="decimal" autocomplete="off" /></label>
+            <button class="btn" type="button" data-max>Max</button>
+          </div>
+          <p class="error" data-send-error hidden></p>
+          <button class="btn primary" type="button" data-review>Review</button>
+        </div>
+        <div data-review-box hidden>
+          <dl class="review">
+            <dt>To</dt><dd class="mono" data-r-to></dd>
+            <dt>Amount</dt><dd data-r-amount></dd>
+            <dt>Network fee</dt><dd data-r-fee></dd>
+            <dt>Total</dt><dd data-r-total></dd>
+          </dl>
+          <p class="error" data-confirm-error hidden></p>
+          <button class="btn primary" type="button" data-confirm>Send</button>
+          <button class="btn link" type="button" data-cancel>Back</button>
+        </div>
+        <div data-sent hidden>
+          <p><b>Sent.</b> Transaction <a data-sent-link target="_blank" rel="noopener"></a></p>
+          <p class="muted small" data-sent-status></p>
+          <button class="btn" type="button" data-send-another>Send another payment</button>
+        </div>
+      </div>
+
+      <div data-pane="history" hidden>
+        <p class="muted small">Confirmed transactions, newest first.</p>
+        <table class="history"><tbody data-history></tbody></table>
+        <p class="muted small" data-history-empty hidden>No transactions yet.</p>
+      </div>
+    </section>
+
+    <section data-view="settings" hidden>
+      <h1>Settings</h1>
+      <h2>Recovery words</h2>
+      <p class="muted small">Your 12 words are the only backup of this wallet.</p>
+      <div data-show-box>
+        <label>Password<input type="password" data-show-pw autocomplete="current-password" /></label>
+        <p class="error" data-show-error hidden>Wrong password.</p>
+        <button class="btn" type="button" data-show-words>Show my recovery words</button>
+      </div>
+      <ol class="words" data-shown-words hidden></ol>
+      <h2>Auto-lock</h2>
+      <p class="muted small">The wallet locks itself after <span data-autolock></span> minutes without use, and whenever the browser closes.</p>
+      <h2>Remove this wallet</h2>
+      <p class="muted small">Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.</p>
+      <label class="check"><input type="checkbox" data-forget-sure /> I have my 12 words written down</label>
+      <button class="btn danger" type="button" data-forget disabled>Remove the wallet from this browser</button>
+      <p class="muted small about"><span data-version></span> · Balances come from <a href="https://tnexplore.com" target="_blank" rel="noopener">tnexplore.com</a>, the community explorer.</p>
+      <button class="btn link" type="button" data-to="open">Back to the wallet</button>
+    </section>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
