@@ -231,7 +231,7 @@ export async function send(plan) {
   try {
     r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(plan.tx)) }) });
   } catch (e) {
-    if (/missing-inputs|bad-txns-inputs-missingorspent/.test(e.message)) {
+    if (/missing-inputs|bad-txns-inputs-missingorspent|txn-already-known|txn-already-in-mempool/.test(e.message)) {
       throw new Error('Some of these coins were spent a moment ago and your balance hasn\'t caught up yet. Wait a few seconds and try again.');
     }
     throw e;
