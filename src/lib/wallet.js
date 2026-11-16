@@ -14,13 +14,18 @@ import { NET, EXPLORER } from '../config.js';
 const GAP = { words: 20, core: 100 };
 export const COINBASE_MATURITY = 100;
 
-// ---------------------------------------------------------------- the vault (chrome.storage.local)
+// ---------------------------------------------------------------- the wallets (chrome.storage.local)
 //
-// The wallet's secret -- its 12 words, or a Core wallet's master private key (kind 'core') --
-// encrypted with the user's password (PBKDF2-SHA-256, 600,000 rounds, then AES-GCM). The extension
-// always keeps the wallet this way: there is no unencrypted copy on disk.
+// Any number of wallets, each with a name the user chooses. Each wallet's secret -- its 12 words,
+// or a Core wallet's master private key (kind 'core') -- is encrypted on its own (PBKDF2-SHA-256,
+// 600,000 rounds, then AES-GCM, with its own salt), all under the one password the user unlocks
+// the extension with. There is no unencrypted copy on disk. Stored as
+//   wallets: { v: 2, active: <id>, list: [{ id, name, kind, net, address, vault: { iterations, salt, iv, data } }] }
+// where `address` is the wallet's first receive address (public; shown in the wallet list).
+// Version 1 kept a single wallet under `vault`; it becomes "Wallet 1".
 
-const VAULT = 'vault';
+const WALLETS = 'wallets';
+const OLD_VAULT = 'vault';
 const ITERATIONS = 600000;
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -30,34 +35,121 @@ async function passwordKey(password, salt, iterations) {
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-export async function saveVault({ kind, secret }, password) {
+async function seal(secret, password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await passwordKey(password, salt, ITERATIONS);
-  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(secret)));
-  await chrome.storage.local.set({ [VAULT]: { v: 1, kind, net: NET.hrp, iterations: ITERATIONS, salt: b64(salt), iv: b64(iv), data: b64(sealed) } });
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(secret)));
+  return { iterations: ITERATIONS, salt: b64(salt), iv: b64(iv), data: b64(data) };
 }
 
-export async function hasVault() {
-  const { [VAULT]: record } = await chrome.storage.local.get(VAULT);
-  return !!(record && record.v === 1 && record.net === NET.hrp);
-}
-
-// { kind, secret }, or null if the password is wrong.
-export async function openVault(password) {
-  const { [VAULT]: record } = await chrome.storage.local.get(VAULT);
-  if (!record) return null;
+// The secret, or null if the password is wrong (AES-GCM refuses anything but the right one).
+async function unseal(vault, password) {
   try {
-    const key = await passwordKey(password, unb64(record.salt), record.iterations);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(record.iv) }, key, unb64(record.data));
-    return { kind: record.kind || 'words', secret: new TextDecoder().decode(plain) };
+    const key = await passwordKey(password, unb64(vault.salt), vault.iterations);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(vault.iv) }, key, unb64(vault.data)));
   } catch {
-    return null;   // AES-GCM refuses anything but the right password
+    return null;
   }
 }
 
+async function load() {
+  const got = await chrome.storage.local.get([WALLETS, OLD_VAULT]);
+  let store = got[WALLETS];
+  if (!store && got[OLD_VAULT]) {   // version 1: one wallet
+    const r = got[OLD_VAULT];
+    const id = crypto.randomUUID();
+    store = { v: 2, active: id, list: [{ id, name: 'Wallet 1', kind: r.kind || 'words', net: r.net, address: null, vault: { iterations: r.iterations, salt: r.salt, iv: r.iv, data: r.data } }] };
+    await chrome.storage.local.set({ [WALLETS]: store });
+    await chrome.storage.local.remove(OLD_VAULT);
+  }
+  store ??= { v: 2, active: null, list: [] };
+  store.list = store.list.filter((w) => w.net === NET.hrp);
+  if (!store.list.some((w) => w.id === store.active)) store.active = store.list[0]?.id ?? null;
+  return store;
+}
+
+const save = (store) => chrome.storage.local.set({ [WALLETS]: store });
+
+// [{ id, name, kind, address }] and the active wallet's id. Nothing secret.
+export async function listWallets() {
+  const store = await load();
+  return { active: store.active, list: store.list.map(({ id, name, kind, address }) => ({ id, name, kind, address })) };
+}
+
+export async function hasVault() {
+  return (await load()).list.length > 0;
+}
+
+// Every wallet's { kind, secret }, by id, or null if the password is wrong.
+export async function unlockAll(password) {
+  const store = await load();
+  const out = {};
+  for (const w of store.list) {
+    const secret = await unseal(w.vault, password);
+    if (secret === null) return null;
+    out[w.id] = { kind: w.kind, secret };
+  }
+  return out;
+}
+
+// One wallet's { kind, secret } (the active one by default), or null if the password is wrong.
+export async function openVault(password, id = null) {
+  const store = await load();
+  const w = store.list.find((x) => x.id === (id ?? store.active));
+  if (!w) return null;
+  const secret = await unseal(w.vault, password);
+  return secret === null ? null : { kind: w.kind, secret };
+}
+
+/**
+ * Adds a wallet and makes it the active one; returns its id. With wallets already saved, the
+ * password must be the one they use (every wallet shares it) -- unless `replaceAll`, which removes
+ * them first (a forgotten password: start again from backups). Throws Error('password') or
+ * Error('duplicate').
+ */
+export async function addWallet({ kind, secret }, password, { name = null, address = null, replaceAll = false } = {}) {
+  const store = replaceAll ? { v: 2, active: null, list: [] } : await load();
+  if (store.list.length && (await unseal(store.list[0].vault, password)) === null) throw new Error('password');
+  if (address && store.list.some((w) => w.address === address)) throw new Error('duplicate');
+  const id = crypto.randomUUID();
+  const n = store.list.length + 1;
+  store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, vault: await seal(secret, password) });
+  store.active = id;
+  await save(store);
+  return id;
+}
+
+export async function setActiveWallet(id) {
+  const store = await load();
+  if (store.list.some((w) => w.id === id)) { store.active = id; await save(store); }
+}
+
+export async function renameWallet(id, name) {
+  const store = await load();
+  const w = store.list.find((x) => x.id === id);
+  const clean = String(name).trim().slice(0, 40);
+  if (w && clean) { w.name = clean; await save(store); }
+}
+
+// Records a wallet's first receive address (for the list, and to spot the same wallet added twice).
+export async function setWalletAddress(id, address) {
+  const store = await load();
+  const w = store.list.find((x) => x.id === id);
+  if (w && w.address !== address) { w.address = address; await save(store); }
+}
+
+// Removes one wallet; returns the id of the wallet that is active now, or null if none is left.
+export async function removeWallet(id) {
+  const store = await load();
+  store.list = store.list.filter((w) => w.id !== id);
+  if (store.active === id) store.active = store.list[0]?.id ?? null;
+  await save(store);
+  return store.active;
+}
+
 export async function deleteVault() {
-  await chrome.storage.local.remove(VAULT);
+  await chrome.storage.local.remove([WALLETS, OLD_VAULT]);
 }
 
 // ---------------------------------------------------------------- the chain, via the explorer
@@ -130,6 +222,11 @@ function key(wallet, branch, index) {
   const k = { privateKey: node.privateKey, xonly, address: addressFromXonly(xonly, NET), branch, index };
   wallet.keys.set(k.address, k);
   return k;
+}
+
+// The wallet's first receive address (m/88'/<coin>'/0'/0/0).
+export function firstAddress(wallet) {
+  return key(wallet, 0, 0).address;
 }
 
 // Finds the used receiving and change addresses: looks ahead in batches until GAP unused

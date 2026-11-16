@@ -1,20 +1,34 @@
-// The unlocked wallet between popup openings. The popup closes whenever the user clicks away, so
-// its secret (words or Core key) is kept in chrome.storage.session (memory only, cleared when the browser closes)
-// until the auto-lock alarm, which every use of the wallet pushes back.
+// The unlocked wallets between popup openings. The popup closes whenever the user clicks away, so
+// their secrets (words or Core keys, by wallet id) are kept in chrome.storage.session (memory only,
+// cleared when the browser closes) until the auto-lock alarm, which every use pushes back.
 import { AUTO_LOCK_MINUTES } from './config.js';
 
 export const LOCK_ALARM = 'auto-lock';
 const KEY = 'unlocked';
 
-export async function startSession({ kind, secret }) {
-  await chrome.storage.session.set({ [KEY]: { kind, secret } });
+// all: { <wallet id>: { kind, secret } }
+export async function startSession(all) {
+  await chrome.storage.session.set({ [KEY]: { all } });
   await touchSession();
 }
 
-// The unlocked { kind, secret }, or null if the wallet is locked.
-export async function sessionSecret() {
+// Every unlocked wallet's { kind, secret } by id, or null if locked.
+export async function sessionSecrets() {
   const { [KEY]: s } = await chrome.storage.session.get(KEY);
-  return s?.secret ? { kind: s.kind, secret: s.secret } : null;
+  return s?.all && Object.keys(s.all).length ? s.all : null;
+}
+
+// Adds (or replaces) one wallet in the unlocked set.
+export async function addToSession(id, secret) {
+  const all = (await sessionSecrets()) || {};
+  all[id] = secret;
+  await startSession(all);
+}
+
+export async function removeFromSession(id) {
+  const all = (await sessionSecrets()) || {};
+  delete all[id];
+  await chrome.storage.session.set({ [KEY]: { all } });
 }
 
 // Pushes the auto-lock back to AUTO_LOCK_MINUTES from now.

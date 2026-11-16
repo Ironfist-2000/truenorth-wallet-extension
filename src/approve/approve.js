@@ -4,7 +4,7 @@
 import { formatNorth, parseNorth } from '../lib/northtx.js';
 import { parsePaymentUri } from '../lib/payuri.js';
 import * as W from '../lib/wallet.js';
-import { startSession, sessionSecret, touchSession } from '../session.js';
+import { startSession, sessionSecrets, touchSession } from '../session.js';
 import { NAME, REGTEST, NET, EXPLORER } from '../config.js';
 
 const q = (sel) => document.querySelector(sel);
@@ -14,7 +14,10 @@ const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
 
 let req = null, request = null, wallet = null, state = null, plan = null, rate = null;
 
-function step(name, on = true) { q(`[data-step="${name}"]`).hidden = !on; }
+function step(name, on = true) {
+  q(`[data-step="${name}"]`).hidden = !on;
+  if (name === 'review') q('[data-pay]').hidden = !on;   // Pay sits in the footer, beside Reject
+}
 function error(sel, text) { const el = q(sel); el.textContent = text || ''; el.hidden = !text; }
 
 // Sends the answer to the page, forgets the request, and closes the window (after `delay` ms).
@@ -35,6 +38,7 @@ async function start() {
   if (!req) return window.close();
   const site = new URL(req.origin);
   q('[data-origin]').textContent = site.host;
+  q('[data-avatar]').textContent = site.hostname.replace(/^www\./, '').charAt(0) || '?';
   q('[data-insecure]').hidden = site.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(site.hostname);
   try {
     request = parsePaymentUri(req.uri, NET);
@@ -52,8 +56,7 @@ async function start() {
   q('[data-address]').textContent = request.address;
 
   if (!(await W.hasVault())) return step('nowallet');
-  const secret = await sessionSecret();
-  if (secret) return open(secret);
+  if (await sessionSecrets()) return chooseWallet();
   step('unlock');
   q('[data-pw]').focus();
 }
@@ -64,34 +67,62 @@ q('[data-step="unlock"]').addEventListener('submit', async (e) => {
   btn.disabled = true;
   error('[data-pw-error]');
   try {
-    const secret = await W.openVault(q('[data-pw]').value);
-    if (!secret) return error('[data-pw-error]', 'Wrong password.');
+    const all = await W.unlockAll(q('[data-pw]').value);
+    if (!all) return error('[data-pw-error]', 'Wrong password.');
     q('[data-pw]').value = '';
-    await startSession(secret);
+    await startSession(all);
     step('unlock', false);
-    await open(secret);
+    await chooseWallet();
   } finally {
     btn.disabled = false;
   }
 });
 
-async function open(secret) {
+// Fills "Pay from" with the user's wallets (the active one first chosen) and opens that one.
+async function chooseWallet() {
+  const { list, active } = await W.listWallets();
+  const select = q('[data-from]');
+  select.replaceChildren(...list.map((w) => Object.assign(document.createElement('option'), { value: w.id, textContent: w.name, selected: w.id === active })));
+  select.closest('label').hidden = list.length < 2;   // nothing to choose with one wallet
+  await open(select.value);
+}
+
+q('[data-from]').addEventListener('change', async (e) => {
+  plan = state = null;
+  q('[data-pay]').disabled = true;
+  q('[data-totals]').hidden = true;
+  q('[data-loading]').hidden = false;
+  error('[data-pay-error]');
+  await open(e.target.value);
+});
+
+let opening = 0;      // bumped per open, so a slow refresh of the previous wallet can't land after a switch
+let recheckTimer = null;
+async function open(id) {
+  const mine = ++opening;
+  const all = await sessionSecrets();
+  if (!all?.[id]) return step('unlock');
+  const secret = all[id];
   wallet = await W.openWallet(secret);
   await touchSession();
   step('review');
   q('[data-amount-row]').hidden = request.amount !== null;
+  let fresh;
   try {
-    [state, rate] = await Promise.all([W.refresh(wallet), W.feeRate()]);
+    fresh = await Promise.all([W.refresh(wallet), W.feeRate()]);
   } catch (e) {
+    if (mine !== opening) return;
     q('[data-loading]').hidden = true;
     return error('[data-pay-error]', String(e.message || e));
   }
+  if (mine !== opening) return;
+  [state, rate] = fresh;
   q('[data-loading]').hidden = true;
   q('[data-r-have]').textContent = `${fmt(state.balance.spendable)} NORTH`;
   if (request.amount !== null) prepare(request.amount);
   else q('[data-amount]').focus();
   // NORTH received moments ago may not be indexed yet: while Pay can't go ahead, look again
-  setInterval(recheck, 15000);
+  recheckTimer ??= setInterval(recheck, 15000);
 }
 
 async function recheck() {

@@ -8,6 +8,9 @@ transactions ever leave the extension.
 The same 12 words open the same wallet in the [tncoin.xyz web wallet](https://www.tncoin.xyz/wallet/) and in
 Northbound, and can be moved into TrueNorth Core.
 
+It holds **any number of wallets**, each with a name you choose, all unlocked by one password; switch
+between them from the header, and pick which one pays in the approval window.
+
 It can also **import a TrueNorth Core wallet**: paste the output of `listdescriptors true` and the extension takes
 the wallet's master key from its `qrh(...)` descriptors, so it sees and spends the same `north1z…` coins as Core
 (Core's default address type; older types stay in Core). Such a wallet has no recovery words: its backup is the
@@ -52,6 +55,7 @@ Status: in development, not yet published.
     npm run build:regtest && node test/e2e.mjs <truenorth-cli> <regtest datadir>
     node test/core-import-e2e.mjs <truenorth-cli> <regtest datadir>
     node test/pay-e2e.mjs <truenorth-cli> <regtest datadir>
+    node test/wallets-e2e.mjs <truenorth-cli> <regtest datadir>
     node test/keys-test.mjs
 
 Drives the real extension in Chromium against a regtest node (wallet `core`) and an explorer on 127.0.0.1:3399:
@@ -63,7 +67,8 @@ reject, close, busy, no amount, a bad request, a locked wallet, and a page tryin
 
 ## Security notes
 
-- The words are stored only encrypted (PBKDF2-SHA-256 600,000 rounds, AES-GCM) in `chrome.storage.local`.
+- Each wallet's words or Core key is stored only encrypted (PBKDF2-SHA-256 600,000 rounds, AES-GCM, its own salt),
+  all under one password, in `chrome.storage.local`. A single-wallet install from before is migrated as "Wallet 1".
 - While unlocked, the words are held in `chrome.storage.session` (memory only, cleared when the browser closes,
   readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use).
 - Everything is bundled; the extension loads no remote code. Permissions: `storage`, `alarms`, and the explorer's

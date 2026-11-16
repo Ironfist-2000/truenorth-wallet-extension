@@ -96,6 +96,7 @@ ok('approval shows the requesting site', await until(ap, '[data-origin]', '127.0
 ok('approval shows what is asked', (await ap.textContent('[data-asks]')) === 'Test Shop asks for 0.5 NORTH' && (await ap.textContent('[data-message]')) === 'Order #7');
 ok('approval shows the address', (await ap.textContent('[data-address]')) === SHOP);
 for (let i = 0; i < 30 && !(await ap.isEnabled('[data-pay]')); i++) await sleep(1000);
+if (process.env.SHOTS) await ap.screenshot({ path: `${process.env.SHOTS}/ext-approve.png` });   // optional, for review
 ok('fee and total shown, Pay enabled', (await ap.textContent('[data-r-amount]')) === '0.5 NORTH' && (await ap.isEnabled('[data-pay]')));
 await ap.click('[data-pay]');
 let r = await resultOf();

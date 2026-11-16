@@ -70,7 +70,7 @@ const address = await p.textContent('[data-address]');
 ok('wallet open with a post-quantum receive address', address.startsWith('bcrt1z'), address);
 ok('QR code drawn', (await p.$$('[data-qr] svg')).length === 1);
 const stored = await worker.evaluate(() => chrome.storage.local.get(null));
-ok('only the encrypted vault is on disk', JSON.stringify(stored).indexOf(words.split(' ')[0] + ' ') < 0 && !!stored.vault?.data);
+ok('only the encrypted vault is on disk', JSON.stringify(stored).indexOf(words.split(' ')[0] + ' ') < 0 && !!stored.wallets?.list?.[0]?.vault?.data);
 
 // ---- receive, and the session survives closing the popup
 cli('sendtoaddress', address, '5'); mine();
@@ -99,8 +99,8 @@ ok('the shop received exactly 1.25', cli('getreceivedbyaddress', shop) === '1.25
 // ---- transactions
 // open the tab once, as a person would; the list settles within about 40 seconds of the block
 await p.click('[data-tab="history"]');
-await p.waitForFunction(() => [...document.querySelectorAll('[data-history] tr')].some((r) => r.textContent.includes('Sent')), null, { timeout: 120000 }).catch(() => {});
-const rows = await p.$$eval('[data-history] tr', (l) => l.map((r) => r.textContent));
+await p.waitForFunction(() => [...document.querySelectorAll('[data-history] li')].some((r) => r.textContent.includes('Sent')), null, { timeout: 120000 }).catch(() => {});
+const rows = await p.$$eval('[data-history] li', (l) => l.map((r) => r.textContent));
 ok('transactions list the payment in and out', rows.some((r) => r.includes('Received') && r.includes('+5')) && rows.some((r) => r.includes('Sent') && r.includes('−1.25')), JSON.stringify(rows));
 
 // ---- Max sends everything
@@ -165,7 +165,7 @@ await p.click('[data-to="settings"]');
 ok('remove is disabled until confirmed', await p.isDisabled('[data-forget]'));
 await p.check('[data-forget-sure]'); await p.click('[data-forget]');
 await p.waitForSelector('[data-view="welcome"]:not([hidden])');
-ok('removed: vault deleted', !(await worker.evaluate(() => chrome.storage.local.get(null))).vault);
+ok('removed: vault deleted', !(await worker.evaluate(() => chrome.storage.local.get(null))).wallets?.list?.length);
 await p.click('[data-view="welcome"] [data-to="restore"]');
 await p.fill('[data-restore-words]', 'notaword ' + words.split(' ').slice(1).join(' '));   // not on the word list, so never valid
 await p.click('[data-restore]');

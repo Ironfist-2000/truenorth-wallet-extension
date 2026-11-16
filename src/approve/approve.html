@@ -7,54 +7,77 @@
 </head>
 <body class="approve">
   <header class="top">
-    <span class="brand"><img src="icons/32.png" alt="" /><span data-name>TrueNorth Wallet</span></span>
+    <img class="logo" src="icons/32.png" alt="" />
+    <span class="brand-title" data-name>TrueNorth Wallet</span>
     <span class="net" data-net hidden>regtest</span>
   </header>
   <main>
     <section data-step="request">
-      <span class="label">Payment request from</span>
-      <p class="origin mono" data-origin></p>
-      <p class="muted small" data-insecure hidden>This site doesn't use a secure (https) connection. Only pay if you trust it.</p>
-      <div class="request">
-        <p class="who" data-asks></p>
-        <p data-message hidden></p>
-        <dl class="review">
-          <dt>To</dt><dd class="mono" data-address></dd>
-        </dl>
+      <div class="card">
+        <div class="site">
+          <span class="site-avatar" data-avatar>?</span>
+          <div>
+            <p class="origin" data-origin></p>
+            <p class="muted small">is requesting a payment</p>
+          </div>
+        </div>
+        <p class="warn" data-insecure hidden>This site doesn't use a secure (https) connection. Only pay if you trust it.</p>
+        <div class="request">
+          <p class="who" data-asks></p>
+          <p class="muted small" data-message hidden></p>
+          <dl class="rows">
+            <dt>To</dt><dd class="mono small" data-address></dd>
+          </dl>
+        </div>
+        <p class="error" data-bad hidden></p>
       </div>
-      <p class="error" data-bad hidden></p>
     </section>
 
     <section data-step="nowallet" hidden>
-      <p>There's no wallet in this browser yet. Click the extension's icon to create or import one, then try again.</p>
+      <p class="warn">There's no wallet in this browser yet. Click the extension's icon to create or import one, then try again.</p>
     </section>
 
     <form data-step="unlock" hidden>
-      <label>Password to unlock your wallet<input type="password" data-pw autocomplete="current-password" /></label>
-      <p class="error" data-pw-error hidden>Wrong password.</p>
-      <button class="btn primary" type="submit" data-unlock>Unlock</button>
+      <div class="card">
+        <label>Password to unlock your wallet<input type="password" data-pw autocomplete="current-password" placeholder="Password" /></label>
+        <p class="error" data-pw-error hidden>Wrong password.</p>
+        <button class="btn primary" type="submit" data-unlock>Unlock</button>
+      </div>
     </form>
 
     <section data-step="review" hidden>
-      <label data-amount-row hidden>Amount in NORTH<input type="text" data-amount inputmode="decimal" autocomplete="off" /></label>
-      <dl class="review" data-totals hidden>
-        <dt>Amount</dt><dd data-r-amount></dd>
-        <dt>Network fee</dt><dd data-r-fee></dd>
-        <dt>Total</dt><dd data-r-total></dd>
-        <dt>You have</dt><dd data-r-have></dd>
-      </dl>
-      <p class="muted small" data-loading>Checking your balance…</p>
-      <p class="error" data-pay-error hidden></p>
-      <button class="btn primary" type="button" data-pay disabled>Pay</button>
+      <div class="card">
+        <label>Pay from<select data-from></select></label>
+        <label data-amount-row hidden>Amount
+          <span class="amount-field"><input type="text" data-amount inputmode="decimal" autocomplete="off" placeholder="0.0" /><span class="unit">NORTH</span></span>
+        </label>
+        <div data-totals hidden>
+          <span class="label">You'll pay</span>
+          <div class="review-amount" data-r-total></div>
+          <dl class="rows">
+            <dt>Amount</dt><dd data-r-amount></dd>
+            <dt>Network fee</dt><dd data-r-fee></dd>
+            <dt>Your balance</dt><dd data-r-have></dd>
+          </dl>
+        </div>
+        <p class="muted small" data-loading>Checking your balance…</p>
+        <p class="error" data-pay-error hidden></p>
+      </div>
     </section>
 
     <section data-step="done" hidden>
-      <p><b>Paid.</b> Transaction <a data-tx-link target="_blank" rel="noopener"></a></p>
-      <p class="muted small">The site has been told. This window closes in a moment.</p>
+      <div class="card center">
+        <span class="done-mark"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></span>
+        <p class="strong">Paid</p>
+        <p class="small">Transaction <a data-tx-link target="_blank" rel="noopener"></a></p>
+        <p class="muted small">The site has been told. This window closes in a moment.</p>
+      </div>
     </section>
-
-    <button class="btn" type="button" data-reject>Reject</button>
   </main>
+  <footer class="footer">
+    <button class="btn" type="button" data-reject>Reject</button>
+    <button class="btn primary" type="button" data-pay disabled hidden>Pay</button>
+  </footer>
   <script type="module" src="approve.js"></script>
 </body>
 </html>

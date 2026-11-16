@@ -1,22 +1,26 @@
-// The toolbar popup: create or restore a wallet, unlock it, receive, send and see transactions.
+// The toolbar popup: create, restore or import wallets (any number, each with a name, all under one
+// password), unlock them, switch between them, receive, send and see transactions.
 import encodeQR from '@paulmillr/qr';
 import { newWords, normalizeWords, wordsAreValid } from '../lib/northkeys.js';
 import { formatNorth, parseNorth } from '../lib/northtx.js';
 import * as W from '../lib/wallet.js';
 import { masterKeyFromCore } from '../lib/coreimport.js';
-import { startSession, sessionSecret, touchSession, lockNow } from '../session.js';
+import { startSession, sessionSecrets, addToSession, removeFromSession, touchSession, lockNow } from '../session.js';
 import { NAME, REGTEST, NET, EXPLORER, AUTO_LOCK_MINUTES } from '../config.js';
 
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
 const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
 
-let wallet = null;        // { words, master, keys } while open
+let wallet = null;        // { id, kind, secret, master, keys } while open
 let state = null;         // the last refresh
 let plan = null;          // the payment under review
 let sendAll = false;      // the amount came from Max
 let pendingWords = null;  // new words being written down and checked (create)
 let pending = null;       // { kind, secret } waiting for a password (create / restore / Core import)
+// How a new wallet is being added: 'first' (no wallets yet: choose a password), 'add' (unlocked:
+// confirm the password the others use), or 'reset' (locked, password forgotten: replaces them all).
+let mode = 'first';
 let checkAt = [];         // which words the check asks for
 let session = 0;          // bumped on open/lock, so slow work never paints a closed wallet
 
@@ -25,7 +29,9 @@ let session = 0;          // bumped on open/lock, so slow work never paints a cl
 function show(name) {
   for (const el of document.querySelectorAll('[data-view]')) el.hidden = el.dataset.view !== name;
   for (const el of document.querySelectorAll('[data-when-open]')) el.hidden = !wallet;
+  for (const el of document.querySelectorAll('[data-when-closed]')) el.hidden = !!wallet;
   if (name === 'settings') resetSettings();
+  if (name === 'wallets') renderWallets();
   const first = q(`[data-view="${name}"] input, [data-view="${name}"] textarea`);
   if (first) first.focus();
 }
@@ -36,10 +42,10 @@ function error(sel, text) {
   el.hidden = !text;
 }
 
-// "welcome" offers to create a wallet, which would replace a saved one: with a wallet saved,
-// going back means the unlock screen instead.
+// Cancel: back to the wallet list while adding one, to the unlock screen when wallets are saved but
+// locked ("welcome" would offer to create one), else to the welcome screen.
 async function back() {
-  show(wallet ? 'open' : (await W.hasVault()) ? 'locked' : 'welcome');
+  show(wallet ? 'wallets' : (await W.hasVault()) ? 'locked' : 'welcome');
 }
 
 for (const b of document.querySelectorAll('[data-to]')) {
@@ -55,14 +61,21 @@ for (const b of document.querySelectorAll('[data-to="create"]')) {   // "Create"
   });
 }
 for (const b of document.querySelectorAll('[data-to="welcome"]')) b.addEventListener('click', () => { pendingWords = null; });
-for (const b of document.querySelectorAll('[data-to="restore"]')) {   // from welcome and from the unlock screen
-  b.addEventListener('click', async () => { q('[data-restore-replaces]').hidden = !(await W.hasVault()); });
+// Which way a wallet is being added (see `mode`), and the warning when it replaces saved ones.
+async function setMode() {
+  const saved = (await W.listWallets()).list.length;
+  mode = wallet ? 'add' : saved ? 'reset' : 'first';
+  const text = mode === 'reset'
+    ? `Without the password, the ${saved === 1 ? 'wallet' : `${saved} wallets`} saved here can't be opened. Continuing removes ${saved === 1 ? 'it' : 'them all'} from this browser; restore each from its own backup afterwards.`
+    : '';
+  for (const sel of ['[data-restore-replaces]', '[data-core-replaces]']) { q(sel).textContent = text; q(sel).hidden = !text; }
 }
+for (const b of document.querySelectorAll('[data-to="create"], [data-to="restore"]')) b.addEventListener('click', setMode);
 for (const b of document.querySelectorAll('[data-to="core"]')) {
   b.addEventListener('click', async () => {
     q('[data-core-text]').value = '';
     error('[data-core-error]');
-    q('[data-core-replaces]').hidden = !(await W.hasVault());
+    await setMode();
   });
 }
 
@@ -114,24 +127,49 @@ q('[data-core-import]').addEventListener('click', () => {
   choosePassword();
 });
 
-function choosePassword() {
+async function choosePassword() {
+  const adding = mode === 'add';
+  const count = adding ? (await W.listWallets()).list.length : 0;
+  q('[data-pw-title]').textContent = adding ? 'Name it, and confirm your password' : 'Create a password';
+  q('[data-pw-note]').textContent = adding
+    ? 'Enter the password you unlock your wallets with; this one will use it too.'
+    : 'It unlocks your wallets on this device. It can\'t recover a wallet: only its backup can.';
+  q('[data-pw-label]').textContent = adding ? 'Password' : 'Password (at least 8 characters)';
+  q('[data-pw2-row]').hidden = adding;
+  q('[data-save]').textContent = adding ? 'Add wallet' : 'Create wallet';
+  q('[data-wallet-name]').value = '';
+  q('[data-wallet-name]').placeholder = pending.kind === 'core' ? `Core wallet ${count + 1}` : `Wallet ${count + 1}`;
   q('[data-pw]').value = q('[data-pw2]').value = '';
+  q('[data-pw]').autocomplete = adding ? 'current-password' : 'new-password';
   error('[data-pw-error]');
   show('password');
 }
 
 q('[data-save]').addEventListener('click', async () => {
   const pw = q('[data-pw]').value, pw2 = q('[data-pw2]').value;
-  if (pw.length < 8) return error('[data-pw-error]', 'Use at least 8 characters.');
-  if (pw !== pw2) return error('[data-pw-error]', "The passwords don't match.");
+  if (mode !== 'add') {
+    if (pw.length < 8) return error('[data-pw-error]', 'Use at least 8 characters.');
+    if (pw !== pw2) return error('[data-pw-error]', "The passwords don't match.");
+  }
   const btn = q('[data-save]');
   btn.disabled = true;
+  error('[data-pw-error]');
   try {
-    await W.saveVault(pending, pw);   // replaces any earlier wallet (restore after a forgotten password)
-    const secret = pending;
+    const opened = await W.openWallet(pending);
+    let id;
+    try {
+      id = await W.addWallet(pending, pw, { name: q('[data-wallet-name]').value, address: W.firstAddress(opened), replaceAll: mode === 'reset' });
+    } catch (e) {
+      if (e.message === 'password') return error('[data-pw-error]', 'Wrong password: use the one your other wallets unlock with.');
+      if (e.message === 'duplicate') return error('[data-pw-error]', 'This wallet is already here.');
+      throw e;
+    }
+    if (mode === 'add') await addToSession(id, pending);
+    else await startSession({ [id]: pending });
     pending = pendingWords = null;
     q('[data-pw]').value = q('[data-pw2]').value = '';
-    await open(secret);
+    closeWallet();
+    await open(id);
   } finally {
     btn.disabled = false;
   }
@@ -145,10 +183,11 @@ q('[data-unlock-form]').addEventListener('submit', async (e) => {
   btn.disabled = true;
   error('[data-unlock-error]');
   try {
-    const secret = await W.openVault(q('[data-unlock-pw]').value);
-    if (!secret) return error('[data-unlock-error]', 'Wrong password.');
+    const all = await W.unlockAll(q('[data-unlock-pw]').value);
+    if (!all) return error('[data-unlock-error]', 'Wrong password.');
     q('[data-unlock-pw]').value = '';
-    await open(secret);
+    await startSession(all);
+    await open((await W.listWallets()).active);
   } finally {
     btn.disabled = false;
   }
@@ -164,6 +203,7 @@ function closeWallet() {
   wallet = state = plan = null;
   session++;
   q('[data-address]').textContent = '';
+  q('[data-head-address]').textContent = '…';
   q('[data-qr]').replaceChildren();
   q('[data-spendable]').textContent = '–';
   q('[data-pending]').textContent = '';
@@ -177,13 +217,70 @@ function closeWallet() {
 // so the balance and list update while the popup is in view.
 setInterval(() => { if (wallet && !document.hidden) reload(); }, 30000);
 
-async function open(secret) {
-  wallet = await W.openWallet(secret);
+// Opens one of the unlocked wallets (by id) and makes it the active one.
+async function open(id) {
+  const all = await sessionSecrets();
+  if (!all?.[id]) throw new Error('locked');
+  wallet = Object.assign(await W.openWallet(all[id]), { id });
   session++;
-  await startSession({ kind: wallet.kind, secret: wallet.secret });
+  await W.setActiveWallet(id);
+  await W.setWalletAddress(id, W.firstAddress(wallet));   // wallets from before names had none recorded
+  await touchSession();
+  const { list } = await W.listWallets();
+  q('[data-name]').textContent = list.find((w) => w.id === id)?.name || 'Wallet';
   show('open');
-  tab('receive');
+  tab('history');   // Activity first, like the home screen of most wallets
   await reload();
+}
+
+// ---------------------------------------------------------------- the wallet list
+
+async function renderWallets() {
+  const { list, active } = await W.listWallets();
+  const short = (a) => (a ? `${a.slice(0, 8)}…${a.slice(-4)}` : '');
+  q('[data-wallet-list]').replaceChildren(...list.map((w) => {
+    const li = document.createElement('li');
+    li.dataset.walletId = w.id;
+    if (w.id === active) li.className = 'active';
+    const avatar = Object.assign(document.createElement('span'), { className: 'avatar', textContent: w.name.trim().charAt(0) || '?' });
+    const info = Object.assign(document.createElement('span'), { className: 'info' });
+    const name = Object.assign(document.createElement('span'), { className: 'wname', textContent: w.name });
+    if (w.kind === 'core') name.append(Object.assign(document.createElement('span'), { className: 'badge', textContent: 'Core' }));
+    info.append(name, Object.assign(document.createElement('span'), { className: 'wmeta', textContent: short(w.address) }));
+    const edit = Object.assign(document.createElement('button'), { type: 'button', className: 'icon', title: 'Rename' });
+    edit.setAttribute('aria-label', `Rename ${w.name}`);
+    edit.dataset.rename = w.id;
+    edit.innerHTML = '<svg class="ic"><use href="#i-edit" /></svg>';   // our own markup, no user text
+    li.append(avatar, info, edit);
+    li.addEventListener('click', (e) => { if (!e.target.closest('[data-rename], form')) switchTo(w.id); });
+    edit.addEventListener('click', () => renameRow(li, w));
+    return li;
+  }));
+}
+
+async function switchTo(id) {
+  if (wallet?.id === id) return show('open');
+  closeWallet();
+  await open(id);
+}
+
+// Turns a row into a small form: the name, Save.
+function renameRow(li, w) {
+  const form = document.createElement('form');
+  const input = Object.assign(document.createElement('input'), { type: 'text', value: w.name, maxLength: 40 });
+  input.setAttribute('aria-label', 'Wallet name');
+  input.dataset.renameInput = '';
+  const save = Object.assign(document.createElement('button'), { type: 'submit', className: 'btn primary', textContent: 'Save' });
+  form.append(input, save);
+  li.replaceChildren(form);
+  input.focus();
+  input.select();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await W.renameWallet(w.id, input.value);
+    if (wallet?.id === w.id) q('[data-name]').textContent = input.value.trim() || w.name;
+    renderWallets();
+  });
 }
 
 // ---------------------------------------------------------------- balance and receive
@@ -221,6 +318,7 @@ async function reloadOnce() {
   if (b.sending > 0n) parts.push(`${fmt(b.sending)} on its way out`);
   q('[data-pending]').textContent = parts.join(' · ');
   q('[data-indexing]').hidden = !state.indexing;
+  q('[data-head-address]').textContent = `${state.receive.slice(0, 8)}…${state.receive.slice(-4)}`;
   if (q('[data-address]').textContent !== state.receive) {
     q('[data-address]').textContent = state.receive;
     q('[data-qr]').innerHTML = encodeQR(state.receive.toUpperCase(), 'svg');   // our own SVG; upper case is a denser bech32 QR
@@ -228,16 +326,21 @@ async function reloadOnce() {
   if (!q('[data-pane="history"]').hidden) loadHistory();
 }
 
-q('[data-copy]').addEventListener('click', async () => {
+// Copies the receive address and shows a tick (and "Copied") for a moment.
+async function copyAddress(icon, done, label) {
   if (!state) return;
-  try { await navigator.clipboard.writeText(state.receive); } catch { return; }
-  q('[data-copy-icon]').toggleAttribute('hidden', true);
-  q('[data-copied-icon]').toggleAttribute('hidden', false);
+  try { await navigator.clipboard.writeText(state.receive); } catch { return; /* clipboard blocked: the address is selectable */ }
+  q(icon).toggleAttribute('hidden', true);   // SVG has no .hidden property
+  q(done).toggleAttribute('hidden', false);
+  if (label) q(label).textContent = 'Copied';
   setTimeout(() => {
-    q('[data-copy-icon]').toggleAttribute('hidden', false);
-    q('[data-copied-icon]').toggleAttribute('hidden', true);
+    q(icon).toggleAttribute('hidden', false);
+    q(done).toggleAttribute('hidden', true);
+    if (label) q(label).textContent = 'Copy address';
   }, 1500);
-});
+}
+q('[data-copy]').addEventListener('click', () => copyAddress('[data-copy-icon]', '[data-copied-icon]', '[data-copy-label]'));
+q('[data-head-copy]').addEventListener('click', () => copyAddress('[data-head-copy-icon]', '[data-head-copied-icon]'));
 
 // ---------------------------------------------------------------- tabs
 
@@ -378,19 +481,30 @@ async function loadHistoryOnce() {
   }
   if (mine !== session) return;
   q('[data-history-empty]').hidden = list.length > 0;
+  const svg = (id) => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('class', 'ic');
+    const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    u.setAttribute('href', id);
+    s.append(u);
+    return s;
+  };
   q('[data-history]').replaceChildren(...list.map((t) => {
-    const tr = document.createElement('tr');
-    const when = document.createElement('td');
-    when.textContent = new Date(t.time * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    const what = document.createElement('td');
+    const incoming = t.delta >= 0n;
+    const li = document.createElement('li');
+    if (incoming) li.className = 'in';
+    const kind = Object.assign(document.createElement('span'), { className: 'kind' });
+    kind.append(svg(t.coinbase ? '#i-mined' : incoming ? '#i-receive' : '#i-send'));
+    const what = Object.assign(document.createElement('span'), { className: 'what' });
     const a = Object.assign(document.createElement('a'), { href: `${EXPLORER}/tx/${t.txid}`, target: '_blank', rel: 'noopener' });
-    a.textContent = t.coinbase ? 'Mined' : t.delta >= 0n ? 'Received' : 'Sent';
-    what.append(a);
-    const amount = document.createElement('td');
-    amount.className = 'num';
-    amount.textContent = `${t.delta >= 0n ? '+' : '−'}${fmt(t.delta >= 0n ? t.delta : -t.delta)}`;
-    tr.append(when, what, amount);
-    return tr;
+    a.textContent = t.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent';
+    const when = Object.assign(document.createElement('span'), { className: 'when' });
+    when.textContent = new Date(t.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    what.append(a, when);
+    const amount = Object.assign(document.createElement('span'), { className: 'num' });
+    amount.textContent = `${incoming ? '+' : '−'}${fmt(incoming ? t.delta : -t.delta)}`;
+    li.append(kind, what, amount);
+    return li;
   }));
 }
 
@@ -398,6 +512,7 @@ async function loadHistoryOnce() {
 
 function resetSettings() {
   const core = wallet?.kind === 'core';
+  q('[data-settings-for]').textContent = `For ${q('[data-name]').textContent}`;
   q('[data-backup-title]').textContent = core ? 'Private key' : 'Recovery words';
   q('[data-backup-note]').textContent = core
     ? 'This wallet came from TrueNorth Core, so it has no recovery words. Its backup is its private key (the two descriptors below), or your Core wallet file.'
@@ -419,7 +534,7 @@ function resetSettings() {
 }
 
 q('[data-show-words]').addEventListener('click', async () => {
-  const secret = await W.openVault(q('[data-show-pw]').value);
+  const secret = await W.openVault(q('[data-show-pw]').value, wallet.id);
   if (!secret) return error('[data-show-error]', 'Wrong password.');
   q('[data-show-pw]').value = '';
   error('[data-show-error]');
@@ -438,9 +553,12 @@ q('[data-show-words]').addEventListener('click', async () => {
 
 q('[data-forget-sure]').addEventListener('change', (e) => { q('[data-forget]').disabled = !e.target.checked; });
 q('[data-forget]').addEventListener('click', async () => {
-  await lockNow();
-  await W.deleteVault();
+  const gone = wallet.id;
+  const next = await W.removeWallet(gone);
+  await removeFromSession(gone);
   closeWallet();
+  if (next) return open(next);   // the other wallets stay unlocked
+  await lockNow();
   show('welcome');
 });
 
@@ -448,15 +566,14 @@ q('[data-forget]').addEventListener('click', async () => {
 
 async function start() {
   document.title = NAME;
-  q('[data-name]').textContent = NAME;
+  q('.brand-title').textContent = NAME;
   q('[data-net]').hidden = !REGTEST;
   q('[data-autolock]').textContent = String(AUTO_LOCK_MINUTES);
   q('[data-version]').textContent = `${NAME} ${chrome.runtime.getManifest().version}`;
   if (!(await W.hasVault())) return show('welcome');
-  const secret = await sessionSecret();
-  if (!secret) return show('locked');
+  if (!(await sessionSecrets())) return show('locked');
   try {
-    await open(secret);   // still unlocked from a moment ago
+    await open((await W.listWallets()).active);   // still unlocked from a moment ago
   } catch {
     await lockNow();
     show('locked');

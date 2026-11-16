@@ -69,7 +69,7 @@ ok('the pasted key is cleared from the screen', (await p.inputValue('[data-core-
 await p.fill('[data-pw]', 'core import pw'); await p.fill('[data-pw2]', 'core import pw'); await p.click('[data-save]');
 await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 60000 });
 const stored = await worker.evaluate(() => chrome.storage.local.get(null));
-ok('vault marked as a Core wallet, key encrypted', stored.vault?.kind === 'core' && !JSON.stringify(stored).includes('prv'));
+ok('vault marked as a Core wallet, key encrypted', stored.wallets?.list?.[0]?.kind === 'core' && !JSON.stringify(stored).includes('prv'));
 let spendable = '';
 for (let i = 0; i < 30 && spendable !== '3'; i++) {
   await p.waitForFunction(() => document.querySelector('[data-spendable]').textContent.trim() !== '–', null, { timeout: 60000 }).catch(() => {});

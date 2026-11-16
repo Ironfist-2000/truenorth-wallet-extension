@@ -28,8 +28,14 @@ for (const scheme of ['dark', 'light']) {
   await p.waitForFunction(() => (document.querySelector('[data-address]')?.textContent || '').length > 0, null, { timeout: 60000 });
   await p.waitForTimeout(500);
   await p.screenshot({ path: `${out}/ext-${scheme}-3-receive.png` });
+  await p.click('[data-tab="receive"]');
+  await p.screenshot({ path: `${out}/ext-${scheme}-3b-receive-tab.png` });
   await p.click('[data-tab="send"]');
   await p.screenshot({ path: `${out}/ext-${scheme}-4-send.png` });
+  await p.click('[data-to="wallets"]');
+  await p.waitForSelector('[data-view="wallets"]:not([hidden])');
+  await p.screenshot({ path: `${out}/ext-${scheme}-6-wallets.png` });
+  await p.click('[data-view="wallets"] [data-to="open"]');
   await p.click('[data-lock]');
   await p.screenshot({ path: `${out}/ext-${scheme}-5-locked.png` });
   await ctx.close();
