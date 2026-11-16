@@ -55,6 +55,10 @@ ok('first run shows the welcome screen', true);
 await p.click('[data-view="welcome"] [data-to="create"]');
 const words = (await p.$$eval('[data-create-words] li', (l) => l.map((x) => x.textContent))).join(' ');
 ok('12 words shown', words.split(' ').length === 12);
+const [download] = await Promise.all([p.waitForEvent('download', { timeout: 10000 }), p.click('[data-save-words]')]);
+const saved = await (await import('fs')).promises.readFile(await download.path(), 'utf8');
+ok('Save to a file: all 12 words, numbered, with the warning', download.suggestedFilename() === 'truenorth-wallet-recovery-words.txt'
+  && words.split(' ').every((w, i) => saved.includes(`${String(i + 1).padStart(2, ' ')}. ${w}`)) && saved.includes('Anyone who has them'));
 await p.click('[data-create-written]');
 for (const input of await p.$$('[data-check-inputs] input')) await input.fill('wrong');
 await p.click('[data-check]');

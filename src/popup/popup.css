@@ -173,3 +173,4 @@ body.approve main { display: grid; align-content: start; gap: 12px; }
 
 /* a resized approval window keeps a readable column */
 body.approve main, body.approve .footer { width: 100%; max-width: 460px; margin: 0 auto; }
+[data-save-words] { justify-self: start; }

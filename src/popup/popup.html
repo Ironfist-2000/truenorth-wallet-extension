@@ -15,6 +15,7 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" /></symbol>
@@ -69,8 +70,10 @@
       <h1>Your recovery words</h1>
       <p class="warn">Write these 12 words on paper, in order. Anyone who sees them can take your NORTH, and nobody can recover them for you.</p>
       <ol class="words" data-create-words></ol>
+      <button class="btn small" type="button" data-save-words><svg class="ic sm"><use href="#i-save" /></svg> Save to a file</button>
+      <p class="muted small" data-save-note>Keep a saved copy offline, such as on a USB stick. Don't email it or keep it in cloud storage: anyone who gets the file can take your NORTH.</p>
       <div class="actions">
-        <button class="btn primary" type="button" data-create-written>I've written them down</button>
+        <button class="btn primary" type="button" data-create-written>I've saved them</button>
         <button class="btn ghost" type="button" data-to="welcome">Cancel</button>
       </div>
     </section>

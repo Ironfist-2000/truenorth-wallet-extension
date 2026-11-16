@@ -79,6 +79,25 @@ for (const b of document.querySelectorAll('[data-to="core"]')) {
   });
 }
 
+// Saves the new words as a text file (Downloads, or wherever the browser asks). A data: URL rather
+// than a blob, so the download doesn't depend on the popup staying open through a Save As dialog.
+q('[data-save-words]').addEventListener('click', () => {
+  if (!pendingWords) return;
+  const text = [
+    `${NAME}: recovery words`,
+    `Saved ${new Date().toISOString().slice(0, 10)}`,
+    '',
+    ...pendingWords.split(' ').map((w, i) => `${String(i + 1).padStart(2, ' ')}. ${w}`),
+    '',
+    'These 12 words are the wallet. Anyone who has them can take its NORTH.',
+    'Keep this file offline (for example on a USB stick), not in email or cloud storage,',
+    'and keep a copy on paper too. Nobody can recover the words for you.',
+    '',
+  ].join('\r\n');
+  const a = Object.assign(document.createElement('a'), { href: `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`, download: 'truenorth-wallet-recovery-words.txt' });
+  a.click();
+});
+
 q('[data-create-written]').addEventListener('click', () => {
   // ask for 4 of the 12, in order, so a skipped or misordered paper copy is caught
   const all = [...Array(12).keys()];
