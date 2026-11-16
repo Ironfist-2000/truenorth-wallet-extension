@@ -1,0 +1,173 @@
+// The approval window for a payment request from a web page (opened by background.js). Shows which
+// site asks and what for, unlocks the wallet if needed, and pays only when the user clicks Pay. The
+// answer goes straight back to the requesting tab; closing the window counts as a refusal.
+import { formatNorth, parseNorth } from '../lib/northtx.js';
+import { parsePaymentUri } from '../lib/payuri.js';
+import * as W from '../lib/wallet.js';
+import { startSession, sessionSecret, touchSession } from '../session.js';
+import { NAME, REGTEST, NET, EXPLORER } from '../config.js';
+
+const q = (sel) => document.querySelector(sel);
+const fmt = (m) => formatNorth(m);
+const key = `req:${location.hash.slice(1)}`;
+const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
+
+let req = null, request = null, wallet = null, state = null, plan = null, rate = null;
+
+function step(name, on = true) { q(`[data-step="${name}"]`).hidden = !on; }
+function error(sel, text) { const el = q(sel); el.textContent = text || ''; el.hidden = !text; }
+
+// Sends the answer to the page, forgets the request, and closes the window (after `delay` ms).
+async function finish(answer, delay = 0) {
+  if (!req) return window.close();
+  await chrome.storage.session.remove(key);   // answered: closing the window no longer counts as a refusal
+  await chrome.tabs.sendMessage(req.tabId, { type: 'payment-answer', id: req.id, ...answer }, { frameId: req.frameId }).catch(() => {});
+  req = null;
+  setTimeout(() => window.close(), delay);
+}
+
+q('[data-reject]').addEventListener('click', () => finish({ error: { code: 4001, message: 'The user declined the payment.' } }));
+
+async function start() {
+  q('[data-name]').textContent = NAME;
+  q('[data-net]').hidden = !REGTEST;
+  ({ [key]: req } = await chrome.storage.session.get(key));
+  if (!req) return window.close();
+  const site = new URL(req.origin);
+  q('[data-origin]').textContent = site.host;
+  q('[data-insecure]').hidden = site.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(site.hostname);
+  try {
+    request = parsePaymentUri(req.uri, NET);
+  } catch (e) {
+    q('.request').hidden = true;
+    error('[data-bad]', `This request can't be paid: ${e.message}`);
+    q('[data-reject]').textContent = 'Close';
+    return;
+  }
+  // label and message come from the site: text only
+  const who = request.label || site.host;
+  q('[data-asks]').textContent = request.amount !== null ? `${who} asks for ${fmt(request.amount)} NORTH` : `${who} asks for a payment (you choose the amount)`;
+  q('[data-message]').textContent = request.message || '';
+  q('[data-message]').hidden = !request.message;
+  q('[data-address]').textContent = request.address;
+
+  if (!(await W.hasVault())) return step('nowallet');
+  const secret = await sessionSecret();
+  if (secret) return open(secret);
+  step('unlock');
+  q('[data-pw]').focus();
+}
+
+q('[data-step="unlock"]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = q('[data-unlock]');
+  btn.disabled = true;
+  error('[data-pw-error]');
+  try {
+    const secret = await W.openVault(q('[data-pw]').value);
+    if (!secret) return error('[data-pw-error]', 'Wrong password.');
+    q('[data-pw]').value = '';
+    await startSession(secret);
+    step('unlock', false);
+    await open(secret);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function open(secret) {
+  wallet = await W.openWallet(secret);
+  await touchSession();
+  step('review');
+  q('[data-amount-row]').hidden = request.amount !== null;
+  try {
+    [state, rate] = await Promise.all([W.refresh(wallet), W.feeRate()]);
+  } catch (e) {
+    q('[data-loading]').hidden = true;
+    return error('[data-pay-error]', String(e.message || e));
+  }
+  q('[data-loading]').hidden = true;
+  q('[data-r-have]').textContent = `${fmt(state.balance.spendable)} NORTH`;
+  if (request.amount !== null) prepare(request.amount);
+  else q('[data-amount]').focus();
+  // NORTH received moments ago may not be indexed yet: while Pay can't go ahead, look again
+  setInterval(recheck, 15000);
+}
+
+async function recheck() {
+  if (plan || !state || q('[data-step="review"]').hidden || q('[data-pay]').textContent !== 'Pay') return;
+  try {
+    state = await W.refresh(wallet);
+  } catch {
+    return;
+  }
+  q('[data-r-have]').textContent = `${fmt(state.balance.spendable)} NORTH`;
+  const typed = q('[data-amount]').value.trim();
+  if (request.amount !== null) prepare(request.amount);
+  else if (typed) { try { prepare(parseNorth(typed)); } catch { /* still typing */ } }
+}
+
+function prepare(amount) {
+  plan = null;
+  q('[data-pay]').disabled = true;
+  error('[data-pay-error]');
+  try {
+    plan = W.preparePayment(state, request.address, amount, rate);
+  } catch (e) {
+    q('[data-totals]').hidden = false;
+    q('[data-r-amount]').textContent = `${fmt(amount)} NORTH`;
+    q('[data-r-fee]').textContent = q('[data-r-total]').textContent = '–';
+    const msg = String(e.message || e);
+    return error('[data-pay-error]', /enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
+  }
+  const sent = plan.tx.outputs[0].amount;
+  q('[data-totals]').hidden = false;
+  q('[data-r-amount]').textContent = `${fmt(sent)} NORTH`;
+  q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH`;
+  q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
+  q('[data-pay]').disabled = false;
+}
+
+q('[data-amount]').addEventListener('input', () => {
+  if (!state) return;
+  let amount;
+  try {
+    amount = parseNorth(q('[data-amount]').value);
+  } catch (e) {
+    plan = null;
+    q('[data-pay]').disabled = true;
+    q('[data-totals]').hidden = true;
+    return error('[data-pay-error]', q('[data-amount]').value.trim() ? String(e.message) : '');
+  }
+  prepare(amount);
+});
+
+q('[data-pay]').addEventListener('click', async () => {
+  if (!plan) return;
+  const btn = q('[data-pay]');
+  btn.disabled = true;
+  q('[data-reject]').disabled = true;
+  error('[data-pay-error]');
+  try {
+    const txid = await W.send(plan);
+    plan = null;
+    step('review', false);
+    step('done');
+    q('[data-reject]').hidden = true;
+    const link = q('[data-tx-link]');
+    link.href = `${EXPLORER}/tx/${txid}`;
+    link.textContent = `${txid.slice(0, 16)}…`;
+    await finish({ result: { txid } }, 2500);
+  } catch (e) {
+    error('[data-pay-error]', String(e.message || e));
+    q('[data-reject]').disabled = false;
+    if (/spent a moment ago/.test(String(e.message))) {
+      plan = null;   // recheck() refreshes the coins and prepares the payment again
+      setTimeout(recheck, 5000);
+    } else {
+      btn.disabled = false;
+    }
+  }
+});
+
+start();

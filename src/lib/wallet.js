@@ -81,6 +81,31 @@ async function api(path, options) {
   return body;
 }
 
+// ---------------------------------------------------------------- coins we just spent
+//
+// Right after a payment is mined, the explorer can still list the coins it spent as unspent for a
+// few seconds (its index catches up every 10 s), and they're no longer in the mempool either. A
+// second payment then picks them again and the network refuses it (missing-inputs). So remember
+// the coins each payment spends, for 30 minutes, in session storage (shared by the popup and the
+// approval window), and never offer them again in that time.
+
+const SPENT = 'recently-spent';
+const SPENT_FOR_MS = 30 * 60 * 1000;
+
+async function recentlySpent() {
+  const { [SPENT]: list = {} } = await chrome.storage.session.get(SPENT);
+  const now = Date.now();
+  return new Set(Object.entries(list).filter(([, at]) => now - at < SPENT_FOR_MS).map(([k]) => k));
+}
+
+async function rememberSpent(inputs) {
+  const { [SPENT]: list = {} } = await chrome.storage.session.get(SPENT);
+  const now = Date.now();
+  for (const k of Object.keys(list)) if (now - list[k] >= SPENT_FOR_MS) delete list[k];
+  for (const i of inputs) list[`${i.txid}:${i.vout}`] = now;
+  await chrome.storage.session.set({ [SPENT]: list });
+}
+
 // ---------------------------------------------------------------- the wallet
 
 // A wallet from its vault secret: { kind: 'words', secret: '12 words' } or { kind: 'core', secret: xprv }.
@@ -133,6 +158,7 @@ async function discover(wallet) {
 // Balances (miettes), the receive address, spendable coins and the used addresses.
 export async function refresh(wallet) {
   const found = await discover(wallet);
+  const spent = await recentlySpent();
   const coins = [];
   const balance = { spendable: 0n, maturing: 0n, sending: 0n };
   for (let i = 0; i < found.used.length; i += 100) {
@@ -140,7 +166,7 @@ export async function refresh(wallet) {
     for (const [address, list] of Object.entries(r.utxos)) {
       for (const u of list) {
         const amount = BigInt(u.amount);
-        if (u.spent_in_mempool_by) balance.sending += amount;
+        if (u.spent_in_mempool_by || spent.has(`${u.txid}:${u.vout}`)) balance.sending += amount;
         else if (!u.spendable) balance.maturing += amount;
         else {
           balance.spendable += amount;
@@ -201,8 +227,17 @@ export function preparePayment(state, toAddress, amount, rate) {
 // Signs the reviewed payment and sends it; returns its transaction id.
 export async function send(plan) {
   signTransaction(plan.tx, plan.prevouts, plan.keys);
-  const r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(plan.tx)) }) });
+  let r;
+  try {
+    r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(plan.tx)) }) });
+  } catch (e) {
+    if (/missing-inputs|bad-txns-inputs-missingorspent/.test(e.message)) {
+      throw new Error('Some of these coins were spent a moment ago and your balance hasn\'t caught up yet. Wait a few seconds and try again.');
+    }
+    throw e;
+  }
   if (r.txid !== txid(plan.tx)) throw new Error('The node returned a different transaction id.');
+  await rememberSpent(plan.tx.inputs);
   return r.txid;
 }
 

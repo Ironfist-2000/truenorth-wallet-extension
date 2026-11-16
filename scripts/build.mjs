@@ -22,9 +22,20 @@ await build({
   define: { __REGTEST__: String(regtest), __EXPLORER__: JSON.stringify(explorer) },
   logLevel: 'warning',
 });
+// the approval window is a module page like the popup; content scripts must be classic scripts
+await build({
+  entryPoints: { approve: 'src/approve/approve.js' },
+  bundle: true, format: 'esm', target: 'chrome116', outdir: out, minify: false, legalComments: 'inline',
+  define: { __REGTEST__: String(regtest), __EXPLORER__: JSON.stringify(explorer) }, logLevel: 'warning',
+});
+await build({
+  entryPoints: { provider: 'src/provider.js', bridge: 'src/bridge.js' },
+  bundle: true, format: 'iife', target: 'chrome116', outdir: out, minify: false, logLevel: 'warning',
+});
 const manifest = readFileSync('src/manifest.json', 'utf8').replaceAll('__EXPLORER__', explorer);
 writeFileSync(`${out}/manifest.json`, regtest ? manifest.replace('"TrueNorth Wallet"', '"TrueNorth Wallet (regtest)"') : manifest);
 cpSync('src/popup/popup.html', `${out}/popup.html`);
+cpSync('src/approve/approve.html', `${out}/approve.html`);
 cpSync('src/popup/popup.css', `${out}/popup.css`);
 cpSync('src/icons', `${out}/icons`, { recursive: true });
 cpSync('src/fonts', `${out}/fonts`, { recursive: true });

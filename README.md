@@ -13,6 +13,32 @@ the wallet's master key from its `qrh(...)` descriptors, so it sees and spends t
 (Core's default address type; older types stay in Core). Such a wallet has no recovery words: its backup is the
 private key, which Settings shows as the two descriptors.
 
+## Paying from websites
+
+Pages can ask the wallet for a payment. The extension opens its own approval window showing the requesting site
+(as Chrome reports it), what is asked, the fee and the balance; nothing is sent until the user clicks Pay.
+
+```js
+if (window.truenorth?.isTrueNorthWallet) {
+  button.onclick = async () => {
+    try {
+      const { txid } = await window.truenorth.requestPayment('truenorth:north1z…?amount=12.5&label=Shop&message=Order%2042');
+      // or requestPayment({ address: 'north1z…', amount: '12.5', label: 'Shop', message: 'Order 42' })
+    } catch (e) {
+      // e.code: 4001 declined (Reject, or window closed), 4100 another request open in this tab,
+      //         -32602 bad request or not called from a click, -32603 wallet error
+    }
+  };
+}
+```
+
+- Only calls made while handling a click or key press are accepted, so a page can't open windows on its own.
+- Sites learn nothing else: no addresses, no balances. Payment links follow TrueNorth's `doc/payment-uri.md`.
+- Existing "Pay with NORTH" links (`truenorth:…`, or the tncoin.xyz web wallet's `/wallet/#truenorth:…`, as made
+  on tncoin.xyz/merchants/) open the extension when it's installed and work as plain links when it isn't.
+- Permission note: to offer this on any shop, the content scripts run on all https pages (plus http://localhost and
+  127.0.0.1 for testing). They only add `window.truenorth` and watch for clicks on payment links.
+
 Status: in development, not yet published.
 
 ## Build
@@ -25,13 +51,15 @@ Status: in development, not yet published.
 
     npm run build:regtest && node test/e2e.mjs <truenorth-cli> <regtest datadir>
     node test/core-import-e2e.mjs <truenorth-cli> <regtest datadir>
+    node test/pay-e2e.mjs <truenorth-cli> <regtest datadir>
     node test/keys-test.mjs
 
 Drives the real extension in Chromium against a regtest node (wallet `core`) and an explorer on 127.0.0.1:3399:
 create, check words, password, receive, send, Max, transactions, lock/unlock, auto-lock, show words, remove and
 restore. `core-import-e2e.mjs` makes a fresh Core wallet with coins 35 addresses in (past a words wallet's
 20-address look-ahead; Core wallets get 100) and on a Taproot address, imports it, spends from the extension and
-checks Core sees the spend.
+checks Core sees the spend. `pay-e2e.mjs` runs a test shop page through window.truenorth and payment links: pay,
+reject, close, busy, no amount, a bad request, a locked wallet, and a page trying to call it without a click.
 
 ## Security notes
 

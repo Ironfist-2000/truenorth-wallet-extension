@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Payment request</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body class="approve">
+  <header class="top">
+    <span class="brand"><img src="icons/32.png" alt="" /><span data-name>TrueNorth Wallet</span></span>
+    <span class="net" data-net hidden>regtest</span>
+  </header>
+  <main>
+    <section data-step="request">
+      <span class="label">Payment request from</span>
+      <p class="origin mono" data-origin></p>
+      <p class="muted small" data-insecure hidden>This site doesn't use a secure (https) connection. Only pay if you trust it.</p>
+      <div class="request">
+        <p class="who" data-asks></p>
+        <p data-message hidden></p>
+        <dl class="review">
+          <dt>To</dt><dd class="mono" data-address></dd>
+        </dl>
+      </div>
+      <p class="error" data-bad hidden></p>
+    </section>
+
+    <section data-step="nowallet" hidden>
+      <p>There's no wallet in this browser yet. Click the extension's icon to create or import one, then try again.</p>
+    </section>
+
+    <form data-step="unlock" hidden>
+      <label>Password to unlock your wallet<input type="password" data-pw autocomplete="current-password" /></label>
+      <p class="error" data-pw-error hidden>Wrong password.</p>
+      <button class="btn primary" type="submit" data-unlock>Unlock</button>
+    </form>
+
+    <section data-step="review" hidden>
+      <label data-amount-row hidden>Amount in NORTH<input type="text" data-amount inputmode="decimal" autocomplete="off" /></label>
+      <dl class="review" data-totals hidden>
+        <dt>Amount</dt><dd data-r-amount></dd>
+        <dt>Network fee</dt><dd data-r-fee></dd>
+        <dt>Total</dt><dd data-r-total></dd>
+        <dt>You have</dt><dd data-r-have></dd>
+      </dl>
+      <p class="muted small" data-loading>Checking your balance…</p>
+      <p class="error" data-pay-error hidden></p>
+      <button class="btn primary" type="button" data-pay disabled>Pay</button>
+    </section>
+
+    <section data-step="done" hidden>
+      <p><b>Paid.</b> Transaction <a data-tx-link target="_blank" rel="noopener"></a></p>
+      <p class="muted small">The site has been told. This window closes in a moment.</p>
+    </section>
+
+    <button class="btn" type="button" data-reject>Reject</button>
+  </main>
+  <script type="module" src="approve.js"></script>
+</body>
+</html>
