@@ -25,6 +25,25 @@
       <p class="muted">Your wallet is 12 recovery words. They're encrypted with your password and never leave this browser; payments are signed right here.</p>
       <button class="btn primary" type="button" data-to="create">Create a new wallet</button>
       <button class="btn" type="button" data-to="restore">Restore from recovery words</button>
+      <button class="btn" type="button" data-to="core">Import a TrueNorth Core wallet</button>
+    </section>
+
+    <section data-view="core" hidden>
+      <h1>Import a TrueNorth Core wallet</h1>
+      <p class="muted small">This copies your Core wallet's private key into the extension, so both can spend the same NORTH. Core keeps working as before.</p>
+      <ol class="steps small">
+        <li>In TrueNorth Core's <code>bin</code> folder, with <code>truenorthd</code> running. If your wallet has a passphrase, unlock it first:
+          <pre class="mono">./truenorth-cli -rpcwallet=<i>yourwallet</i> walletpassphrase "<i>your passphrase</i>" 60</pre></li>
+        <li>Show the wallet's descriptors, including its private key:
+          <pre class="mono">./truenorth-cli -rpcwallet=<i>yourwallet</i> listdescriptors true</pre></li>
+        <li>Copy everything it prints and paste it below.</li>
+      </ol>
+      <textarea data-core-text rows="5" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="{ &quot;wallet_name&quot;: … }"></textarea>
+      <p class="muted small">Only <span class="mono">north1z…</span> addresses (Core's default) are imported. Coins on other address types stay in Core; send them to a <span class="mono">north1z…</span> address first.</p>
+      <p class="warn" data-core-replaces hidden>This replaces the wallet saved in this browser. Only continue if you have that wallet's backup.</p>
+      <p class="error" data-core-error hidden></p>
+      <button class="btn primary" type="button" data-core-import>Continue</button>
+      <button class="btn link" type="button" data-to="welcome">Cancel</button>
     </section>
 
     <section data-view="create" hidden>
@@ -136,19 +155,20 @@
 
     <section data-view="settings" hidden>
       <h1>Settings</h1>
-      <h2>Recovery words</h2>
-      <p class="muted small">Your 12 words are the only backup of this wallet.</p>
+      <h2 data-backup-title>Recovery words</h2>
+      <p class="muted small" data-backup-note>Your 12 words are the only backup of this wallet.</p>
       <div data-show-box>
         <label>Password<input type="password" data-show-pw autocomplete="current-password" /></label>
         <p class="error" data-show-error hidden>Wrong password.</p>
         <button class="btn" type="button" data-show-words>Show my recovery words</button>
       </div>
       <ol class="words" data-shown-words hidden></ol>
+      <div class="keybox" data-shown-key hidden></div>
       <h2>Auto-lock</h2>
       <p class="muted small">The wallet locks itself after <span data-autolock></span> minutes without use, and whenever the browser closes.</p>
       <h2>Remove this wallet</h2>
-      <p class="muted small">Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.</p>
-      <label class="check"><input type="checkbox" data-forget-sure /> I have my 12 words written down</label>
+      <p class="muted small" data-forget-note>Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.</p>
+      <label class="check"><input type="checkbox" data-forget-sure /> <span data-forget-check>I have my 12 words written down</span></label>
       <button class="btn danger" type="button" data-forget disabled>Remove the wallet from this browser</button>
       <p class="muted small about"><span data-version></span> · Balances come from <a href="https://tnexplore.com" target="_blank" rel="noopener">tnexplore.com</a>, the community explorer.</p>
       <button class="btn link" type="button" data-to="open">Back to the wallet</button>

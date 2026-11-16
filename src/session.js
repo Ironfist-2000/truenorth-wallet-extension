@@ -1,20 +1,20 @@
 // The unlocked wallet between popup openings. The popup closes whenever the user clicks away, so
-// the words are kept in chrome.storage.session (memory only, cleared when the browser closes)
+// its secret (words or Core key) is kept in chrome.storage.session (memory only, cleared when the browser closes)
 // until the auto-lock alarm, which every use of the wallet pushes back.
 import { AUTO_LOCK_MINUTES } from './config.js';
 
 export const LOCK_ALARM = 'auto-lock';
 const KEY = 'unlocked';
 
-export async function startSession(words) {
-  await chrome.storage.session.set({ [KEY]: { words } });
+export async function startSession({ kind, secret }) {
+  await chrome.storage.session.set({ [KEY]: { kind, secret } });
   await touchSession();
 }
 
-// The unlocked words, or null if the wallet is locked.
-export async function sessionWords() {
+// The unlocked { kind, secret }, or null if the wallet is locked.
+export async function sessionSecret() {
   const { [KEY]: s } = await chrome.storage.session.get(KEY);
-  return s?.words ?? null;
+  return s?.secret ? { kind: s.kind, secret: s.secret } : null;
 }
 
 // Pushes the auto-lock back to AUTO_LOCK_MINUTES from now.

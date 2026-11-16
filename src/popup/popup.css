@@ -76,3 +76,8 @@ textarea { resize: vertical; }
 .history .num { text-align: right; white-space: nowrap; font-family: var(--mono); }
 .about { margin-top: 18px; }
 [data-send-form], [data-review-box], [data-sent], [data-show-box], [data-unlock-form] { display: grid; gap: 8px; }
+.steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+pre { margin: 4px 0 0; padding: 8px 10px; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; word-break: break-all; font: 500 12px/1.45 var(--mono); }
+pre i { font-style: normal; color: var(--gold-ink); }
+code { font: 500 0.92em var(--mono); background: var(--raise); border-radius: 4px; padding: 1px 4px; }
+.keybox { display: grid; gap: 6px; }

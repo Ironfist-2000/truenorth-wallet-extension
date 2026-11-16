@@ -8,6 +8,11 @@ transactions ever leave the extension.
 The same 12 words open the same wallet in the [tncoin.xyz web wallet](https://www.tncoin.xyz/wallet/) and in
 Northbound, and can be moved into TrueNorth Core.
 
+It can also **import a TrueNorth Core wallet**: paste the output of `listdescriptors true` and the extension takes
+the wallet's master key from its `qrh(...)` descriptors, so it sees and spends the same `north1z…` coins as Core
+(Core's default address type; older types stay in Core). Such a wallet has no recovery words: its backup is the
+private key, which Settings shows as the two descriptors.
+
 Status: in development, not yet published.
 
 ## Build
@@ -19,10 +24,14 @@ Status: in development, not yet published.
 ## Tests
 
     npm run build:regtest && node test/e2e.mjs <truenorth-cli> <regtest datadir>
+    node test/core-import-e2e.mjs <truenorth-cli> <regtest datadir>
+    node test/keys-test.mjs
 
 Drives the real extension in Chromium against a regtest node (wallet `core`) and an explorer on 127.0.0.1:3399:
 create, check words, password, receive, send, Max, transactions, lock/unlock, auto-lock, show words, remove and
-restore.
+restore. `core-import-e2e.mjs` makes a fresh Core wallet with coins 35 addresses in (past a words wallet's
+20-address look-ahead; Core wallets get 100) and on a Taproot address, imports it, spends from the extension and
+checks Core sees the spend.
 
 ## Security notes
 

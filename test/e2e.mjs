@@ -97,12 +97,9 @@ mine();
 ok('the shop received exactly 1.25', cli('getreceivedbyaddress', shop) === '1.25000000', cli('getreceivedbyaddress', shop));
 
 // ---- transactions
-let rowsSeen = 0;
-for (let i = 0; i < 20 && rowsSeen < 2; i++) {
-  await p.click('[data-tab="history"]');
-  await sleep(2000);
-  rowsSeen = (await p.$$('[data-history] tr')).length;
-}
+// open the tab once, as a person would; the list settles within about 40 seconds of the block
+await p.click('[data-tab="history"]');
+await p.waitForFunction(() => [...document.querySelectorAll('[data-history] tr')].some((r) => r.textContent.includes('Sent')), null, { timeout: 120000 }).catch(() => {});
 const rows = await p.$$eval('[data-history] tr', (l) => l.map((r) => r.textContent));
 ok('transactions list the payment in and out', rows.some((r) => r.includes('Received') && r.includes('+5')) && rows.some((r) => r.includes('Sent') && r.includes('−1.25')), JSON.stringify(rows));
 

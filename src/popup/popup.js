@@ -3,8 +3,9 @@ import encodeQR from '@paulmillr/qr';
 import { newWords, normalizeWords, wordsAreValid } from '../lib/northkeys.js';
 import { formatNorth, parseNorth } from '../lib/northtx.js';
 import * as W from '../lib/wallet.js';
-import { startSession, sessionWords, touchSession, lockNow } from '../session.js';
-import { NAME, REGTEST, EXPLORER, AUTO_LOCK_MINUTES } from '../config.js';
+import { masterKeyFromCore } from '../lib/coreimport.js';
+import { startSession, sessionSecret, touchSession, lockNow } from '../session.js';
+import { NAME, REGTEST, NET, EXPLORER, AUTO_LOCK_MINUTES } from '../config.js';
 
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
@@ -14,7 +15,8 @@ let wallet = null;        // { words, master, keys } while open
 let state = null;         // the last refresh
 let plan = null;          // the payment under review
 let sendAll = false;      // the amount came from Max
-let pendingWords = null;  // words waiting for a password (create / restore)
+let pendingWords = null;  // new words being written down and checked (create)
+let pending = null;       // { kind, secret } waiting for a password (create / restore / Core import)
 let checkAt = [];         // which words the check asks for
 let session = 0;          // bumped on open/lock, so slow work never paints a closed wallet
 
@@ -56,6 +58,13 @@ for (const b of document.querySelectorAll('[data-to="welcome"]')) b.addEventList
 for (const b of document.querySelectorAll('[data-to="restore"]')) {   // from welcome and from the unlock screen
   b.addEventListener('click', async () => { q('[data-restore-replaces]').hidden = !(await W.hasVault()); });
 }
+for (const b of document.querySelectorAll('[data-to="core"]')) {
+  b.addEventListener('click', async () => {
+    q('[data-core-text]').value = '';
+    error('[data-core-error]');
+    q('[data-core-replaces]').hidden = !(await W.hasVault());
+  });
+}
 
 q('[data-create-written]').addEventListener('click', () => {
   // ask for 4 of the 12, in order, so a skipped or misordered paper copy is caught
@@ -79,6 +88,7 @@ q('[data-check]').addEventListener('click', () => {
   const words = pendingWords.split(' ');
   const ok = [...document.querySelectorAll('[data-check-inputs] input')].every((i) => i.value.trim().toLowerCase() === words[Number(i.dataset.index)]);
   if (!ok) return error('[data-check-error]', "That doesn't match. Check your paper copy.");
+  pending = { kind: 'words', secret: pendingWords };
   choosePassword();
 });
 
@@ -87,7 +97,20 @@ q('[data-restore]').addEventListener('click', () => {
   if (!wordsAreValid(words)) return error('[data-restore-error]', "These aren't 12 valid recovery words. Check the spelling and order.");
   error('[data-restore-error]');
   q('[data-restore-words]').value = '';
-  pendingWords = words;
+  pending = { kind: 'words', secret: words };
+  choosePassword();
+});
+
+q('[data-core-import]').addEventListener('click', () => {
+  let key;
+  try {
+    key = masterKeyFromCore(q('[data-core-text]').value, NET);
+  } catch (e) {
+    return error('[data-core-error]', String(e.message || e));
+  }
+  error('[data-core-error]');
+  q('[data-core-text]').value = '';   // it holds the private key: don't leave it on screen
+  pending = { kind: 'core', secret: key };
   choosePassword();
 });
 
@@ -104,11 +127,11 @@ q('[data-save]').addEventListener('click', async () => {
   const btn = q('[data-save]');
   btn.disabled = true;
   try {
-    await W.saveVault(pendingWords, pw);   // replaces any earlier wallet (restore after a forgotten password)
-    const words = pendingWords;
-    pendingWords = null;
+    await W.saveVault(pending, pw);   // replaces any earlier wallet (restore after a forgotten password)
+    const secret = pending;
+    pending = pendingWords = null;
     q('[data-pw]').value = q('[data-pw2]').value = '';
-    await open(words);
+    await open(secret);
   } finally {
     btn.disabled = false;
   }
@@ -122,10 +145,10 @@ q('[data-unlock-form]').addEventListener('submit', async (e) => {
   btn.disabled = true;
   error('[data-unlock-error]');
   try {
-    const words = await W.openVault(q('[data-unlock-pw]').value);
-    if (!words) return error('[data-unlock-error]', 'Wrong password.');
+    const secret = await W.openVault(q('[data-unlock-pw]').value);
+    if (!secret) return error('[data-unlock-error]', 'Wrong password.');
     q('[data-unlock-pw]').value = '';
-    await open(words);
+    await open(secret);
   } finally {
     btn.disabled = false;
   }
@@ -146,13 +169,18 @@ function closeWallet() {
   q('[data-pending]').textContent = '';
   q('[data-history]').replaceChildren();
   q('[data-shown-words]').replaceChildren();
+  q('[data-shown-key]').replaceChildren();
   resetSend();
 }
 
-async function open(words) {
-  wallet = await W.openWallet(words);
+// While the wallet is open, refresh every 30 seconds (the explorer's index catches up that often),
+// so the balance and list update while the popup is in view.
+setInterval(() => { if (wallet && !document.hidden) reload(); }, 30000);
+
+async function open(secret) {
+  wallet = await W.openWallet(secret);
   session++;
-  await startSession(wallet.words);
+  await startSession({ kind: wallet.kind, secret: wallet.secret });
   show('open');
   tab('receive');
   await reload();
@@ -160,7 +188,23 @@ async function open(words) {
 
 // ---------------------------------------------------------------- balance and receive
 
+// One refresh at a time: the explorer allows 120 requests a minute, and a refresh is several. A
+// refresh asked for while one runs happens once, right after it.
+let reloading = false, reloadAgain = false;
 async function reload() {
+  if (reloading) { reloadAgain = true; return; }
+  reloading = true;
+  try {
+    do {
+      reloadAgain = false;
+      await reloadOnce();
+    } while (reloadAgain && wallet);
+  } finally {
+    reloading = false;
+  }
+}
+
+async function reloadOnce() {
   const mine = session;
   try {
     const s = await W.refresh(wallet);
@@ -295,7 +339,13 @@ async function follow(id) {
     if (mine !== session) return;
     if (s && s.confirmations > 0) {
       status.textContent = 'Confirmed.';
-      reload();
+      // the explorer's address index catches up every 30 s (and keeps answers for 30 s), so look
+      // again a few times rather than once
+      for (const wait of [0, 15000, 20000, 30000]) {
+        await new Promise((r) => setTimeout(r, wait));
+        if (mine !== session) return;
+        reload();
+      }
       return;
     }
   }
@@ -303,7 +353,22 @@ async function follow(id) {
 
 // ---------------------------------------------------------------- transactions
 
+// Like reload(): one history load at a time, plus one more if asked for meanwhile.
+let historyBusy = false, historyAgain = false;
 async function loadHistory() {
+  if (historyBusy) { historyAgain = true; return; }
+  historyBusy = true;
+  try {
+    do {
+      historyAgain = false;
+      await loadHistoryOnce();
+    } while (historyAgain && state);
+  } finally {
+    historyBusy = false;
+  }
+}
+
+async function loadHistoryOnce() {
   const mine = session;
   let list;
   try {
@@ -332,23 +397,43 @@ async function loadHistory() {
 // ---------------------------------------------------------------- settings
 
 function resetSettings() {
+  const core = wallet?.kind === 'core';
+  q('[data-backup-title]').textContent = core ? 'Private key' : 'Recovery words';
+  q('[data-backup-note]').textContent = core
+    ? 'This wallet came from TrueNorth Core, so it has no recovery words. Its backup is its private key (the two descriptors below), or your Core wallet file.'
+    : 'Your 12 words are the only backup of this wallet.';
+  q('[data-show-words]').textContent = core ? 'Show my private key' : 'Show my recovery words';
+  q('[data-forget-note]').textContent = core
+    ? 'Deletes the wallet from this browser. Your NORTH stays on the blockchain and in your Core wallet; its private key brings it back here.'
+    : 'Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.';
+  q('[data-forget-check]').textContent = core ? 'I have my Core wallet or its private key backed up' : 'I have my 12 words written down';
   q('[data-show-pw]').value = '';
   error('[data-show-error]');
   q('[data-show-box]').hidden = false;
   q('[data-shown-words]').hidden = true;
   q('[data-shown-words]').replaceChildren();
+  q('[data-shown-key]').hidden = true;
+  q('[data-shown-key]').replaceChildren();
   q('[data-forget-sure]').checked = false;
   q('[data-forget]').disabled = true;
 }
 
 q('[data-show-words]').addEventListener('click', async () => {
-  const words = await W.openVault(q('[data-show-pw]').value);
-  if (!words) return error('[data-show-error]', 'Wrong password.');
+  const secret = await W.openVault(q('[data-show-pw]').value);
+  if (!secret) return error('[data-show-error]', 'Wrong password.');
   q('[data-show-pw]').value = '';
   error('[data-show-error]');
   q('[data-show-box]').hidden = true;
-  q('[data-shown-words]').replaceChildren(...words.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
-  q('[data-shown-words]').hidden = false;
+  if (secret.kind === 'core') {
+    const opened = await W.openWallet(secret);
+    const lines = W.coreBackup(opened).map((d) => Object.assign(document.createElement('pre'), { className: 'mono', textContent: d }));
+    const note = Object.assign(document.createElement('p'), { className: 'muted small', textContent: 'Anyone with these can spend your NORTH. To import them elsewhere, use importdescriptors (TrueNorth Core) or paste them into this import.' });
+    q('[data-shown-key]').replaceChildren(...lines, note);
+    q('[data-shown-key]').hidden = false;
+  } else {
+    q('[data-shown-words]').replaceChildren(...secret.secret.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
+    q('[data-shown-words]').hidden = false;
+  }
 });
 
 q('[data-forget-sure]').addEventListener('change', (e) => { q('[data-forget]').disabled = !e.target.checked; });
@@ -368,10 +453,10 @@ async function start() {
   q('[data-autolock]').textContent = String(AUTO_LOCK_MINUTES);
   q('[data-version]').textContent = `${NAME} ${chrome.runtime.getManifest().version}`;
   if (!(await W.hasVault())) return show('welcome');
-  const words = await sessionWords();
-  if (!words) return show('locked');
+  const secret = await sessionSecret();
+  if (!secret) return show('locked');
   try {
-    await open(words);   // still unlocked from a moment ago
+    await open(secret);   // still unlocked from a moment ago
   } catch {
     await lockNow();
     show('locked');
