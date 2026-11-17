@@ -55,17 +55,28 @@ ok('first run shows the welcome screen', true);
 await p.click('[data-view="welcome"] [data-to="create"]');
 const words = (await p.$$eval('[data-create-words] li', (l) => l.map((x) => x.textContent))).join(' ');
 ok('12 words shown', words.split(' ').length === 12);
+// Chrome closes the popup when it loses focus: reopening must come back to the same step
+const reopen = async () => { await p.close(); p = await openPopup(); };
+await reopen();
+await p.waitForSelector('[data-view="create"]:not([hidden])', { timeout: 10000 }).catch(() => {});
+ok('popup closed on the words: reopens there, same words', (await p.$$eval('[data-create-words] li', (l) => l.map((x) => x.textContent))).join(' ') === words);
 const [download] = await Promise.all([p.waitForEvent('download', { timeout: 10000 }), p.click('[data-save-words]')]);
 const saved = await (await import('fs')).promises.readFile(await download.path(), 'utf8');
 ok('Save to a file: all 12 words, numbered, with the warning', download.suggestedFilename() === 'truenorth-wallet-recovery-words.txt'
   && words.split(' ').every((w, i) => saved.includes(`${String(i + 1).padStart(2, ' ')}. ${w}`)) && saved.includes('Anyone who has them'));
 await p.click('[data-create-written]');
+const askedFor = await p.$$eval('[data-check-inputs] input', (l) => l.map((x) => x.dataset.index).join(','));
+await reopen();
+await p.waitForSelector('[data-view="check"]:not([hidden])', { timeout: 10000 }).catch(() => {});
+ok('popup closed on the check: reopens there, same words asked', (await p.$$eval('[data-check-inputs] input', (l) => l.map((x) => x.dataset.index).join(','))) === askedFor);
 for (const input of await p.$$('[data-check-inputs] input')) await input.fill('wrong');
 await p.click('[data-check]');
 ok('wrong check words refused', await p.isVisible('[data-check-error]'));
 for (const input of await p.$$('[data-check-inputs] input')) await input.fill(words.split(' ')[Number(await input.getAttribute('data-index'))]);
 await p.click('[data-check]');
 await p.waitForSelector('[data-view="password"]:not([hidden])');
+await reopen();
+ok('popup closed on the password: reopens there', await p.waitForSelector('[data-view="password"]:not([hidden])', { timeout: 10000 }).then(() => true, () => false));
 await p.fill('[data-pw]', 'short'); await p.fill('[data-pw2]', 'short'); await p.click('[data-save]');
 ok('short password refused', (await p.textContent('[data-pw-error]')).includes('8'));
 await p.fill('[data-pw]', 'e2e password 1'); await p.fill('[data-pw2]', 'e2e password 1'); await p.click('[data-save]');
@@ -151,6 +162,9 @@ ok('show words: wrong password refused', await until(p, '[data-show-error]'));
 await p.fill('[data-show-pw]', 'e2e password 1'); await p.click('[data-show-words]');
 await until(p, '[data-shown-words]');
 ok('show words: the same 12 words', (await p.$$eval('[data-shown-words] li', (l) => l.map((x) => x.textContent))).join(' ') === words);
+const [dl2] = await Promise.all([p.waitForEvent('download', { timeout: 10000 }), p.click('[data-save-shown]')]);
+const saved2 = await (await import('fs')).promises.readFile(await dl2.path(), 'utf8');
+ok('Settings: Save to a file has the words and the wallet name', words.split(' ').every((w, i) => saved2.includes(`${String(i + 1).padStart(2, ' ')}. ${w}`)) && saved2.includes('"Wallet 1"'));
 
 // ---- auto-lock: fire the alarm now
 await worker.evaluate(() => chrome.alarms.create('auto-lock', { when: Date.now() + 200 }));
@@ -174,8 +188,9 @@ await p.click('[data-view="welcome"] [data-to="restore"]');
 await p.fill('[data-restore-words]', 'notaword ' + words.split(' ').slice(1).join(' '));   // not on the word list, so never valid
 await p.click('[data-restore]');
 ok('bad words refused', await until(p, '[data-restore-error]'));
-await p.fill('[data-restore-words]', words.toUpperCase().replaceAll(' ', '   '));
+await p.fill('[data-restore-words]', saved);   // the whole saved file: heading, numbered words, warning
 await p.click('[data-restore]');
+ok('restore reads the saved file (numbered list)', await p.waitForSelector('[data-view="password"]:not([hidden])', { timeout: 10000 }).then(() => true, () => false));
 await p.fill('[data-pw]', 'e2e password 2'); await p.fill('[data-pw2]', 'e2e password 2'); await p.click('[data-save]');
 await p.waitForFunction(() => (document.querySelector('[data-address]')?.textContent || '').length > 0, null, { timeout: 60000 });
 ok('restored: same next receive address', (await p.textContent('[data-address]')) === receiveBefore);

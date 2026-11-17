@@ -93,7 +93,7 @@
       <h1>Restore a wallet</h1>
       <p class="muted">Your 12 words, in order, separated by spaces. They also open this wallet in the tncoin.xyz web wallet and Northbound.</p>
       <p class="warn" data-restore-replaces hidden>This replaces the wallet saved in this browser. Only continue if you have that wallet's 12 words (or it's the same wallet).</p>
-      <textarea data-restore-words rows="4" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="word1 word2 word3 …"></textarea>
+      <textarea data-restore-words rows="4" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="word1 word2 word3 … (or paste your saved file)"></textarea>
       <p class="error" data-restore-error hidden>These aren't 12 valid recovery words. Check the spelling and order.</p>
       <div class="actions">
         <button class="btn primary" type="button" data-restore>Continue</button>
@@ -222,6 +222,7 @@
         </div>
         <ol class="words" data-shown-words hidden></ol>
         <div class="keybox" data-shown-key hidden></div>
+        <button class="btn small" type="button" data-save-shown hidden><svg class="ic sm"><use href="#i-save" /></svg> Save to a file</button>
       </div>
       <div class="card">
         <h2>Auto-lock</h2>

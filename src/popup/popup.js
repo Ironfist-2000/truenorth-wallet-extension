@@ -45,7 +45,43 @@ function error(sel, text) {
 // Cancel: back to the wallet list while adding one, to the unlock screen when wallets are saved but
 // locked ("welcome" would offer to create one), else to the welcome screen.
 async function back() {
+  await clearDraft();
   show(wallet ? 'wallets' : (await W.hasVault()) ? 'locked' : 'welcome');
+}
+
+// ---------------------------------------------------------------- an add in progress
+//
+// Chrome closes the popup whenever it loses focus. So the step of an add in progress -- the new
+// words, which ones the check asks for, a restore or import waiting for its password -- is kept in
+// chrome.storage.session (memory only, the extension's own pages only, gone when the browser
+// closes; cleared on finishing, cancelling or locking) and picked up when the popup opens again.
+// Passwords are never kept.
+const DRAFT = 'draft';
+
+async function saveDraft(view) {
+  await chrome.storage.session.set({ [DRAFT]: {
+    view, mode, pendingWords, pending, checkAt,
+    restoreText: q('[data-restore-words]').value, walletName: q('[data-wallet-name]').value,
+  } });
+}
+
+async function clearDraft() {
+  await chrome.storage.session.remove(DRAFT);
+}
+
+// Back to the step a draft was saved at; false if there's none for this state.
+async function resumeDraft() {
+  const { [DRAFT]: d } = await chrome.storage.session.get(DRAFT);
+  const fits = d && (wallet ? d.mode === 'add' : (await W.hasVault()) ? d.mode === 'reset' : d.mode === 'first');
+  if (!fits) { await clearDraft(); return false; }
+  ({ mode, pendingWords, pending } = d);
+  checkAt = d.checkAt || [];
+  if (d.view === 'create' && pendingWords) { renderWords(); show('create'); }
+  else if (d.view === 'check' && pendingWords && checkAt.length) { renderCheck(); show('check'); }
+  else if (d.view === 'restore') { await setMode(); q('[data-restore-words]').value = d.restoreText || ''; show('restore'); }
+  else if (d.view === 'password' && pending) { await choosePassword(); q('[data-wallet-name]').value = d.walletName || ''; }
+  else { await clearDraft(); return false; }
+  return true;
 }
 
 for (const b of document.querySelectorAll('[data-to]')) {
@@ -54,10 +90,15 @@ for (const b of document.querySelectorAll('[data-to]')) {
 
 // ---------------------------------------------------------------- create, check, restore
 
+function renderWords() {
+  q('[data-create-words]').replaceChildren(...pendingWords.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
+}
 for (const b of document.querySelectorAll('[data-to="create"]')) {   // "Create" and "Show the words again"
-  b.addEventListener('click', () => {
+  b.addEventListener('click', async () => {
+    await setMode();
     if (!pendingWords) pendingWords = newWords();
-    q('[data-create-words]').replaceChildren(...pendingWords.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
+    renderWords();
+    await saveDraft('create');
   });
 }
 for (const b of document.querySelectorAll('[data-to="welcome"]')) b.addEventListener('click', () => { pendingWords = null; });
@@ -70,7 +111,11 @@ async function setMode() {
     : '';
   for (const sel of ['[data-restore-replaces]', '[data-core-replaces]']) { q(sel).textContent = text; q(sel).hidden = !text; }
 }
-for (const b of document.querySelectorAll('[data-to="create"], [data-to="restore"]')) b.addEventListener('click', setMode);
+for (const b of document.querySelectorAll('[data-to="restore"]')) {
+  b.addEventListener('click', async () => { await setMode(); await saveDraft('restore'); });
+}
+q('[data-restore-words]').addEventListener('input', () => saveDraft('restore'));
+q('[data-wallet-name]').addEventListener('input', () => saveDraft('password'));
 for (const b of document.querySelectorAll('[data-to="core"]')) {
   b.addEventListener('click', async () => {
     q('[data-core-text]').value = '';
@@ -79,24 +124,41 @@ for (const b of document.querySelectorAll('[data-to="core"]')) {
   });
 }
 
-// Saves the new words as a text file (Downloads, or wherever the browser asks). A data: URL rather
-// than a blob, so the download doesn't depend on the popup staying open through a Save As dialog.
-q('[data-save-words]').addEventListener('click', () => {
-  if (!pendingWords) return;
-  const text = [
-    `${NAME}: recovery words`,
+// Saves text as a file (Downloads, or wherever the browser asks). A data: URL rather than a blob,
+// so the download doesn't depend on the popup staying open through a Save As dialog.
+function saveFile(filename, lines) {
+  const text = [...lines, ''].join('\r\n');
+  Object.assign(document.createElement('a'), { href: `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`, download: filename }).click();
+}
+
+// The recovery-words file: numbered lines, which "Restore a wallet" also reads back.
+function saveWordsFile(words, walletName = null) {
+  saveFile('truenorth-wallet-recovery-words.txt', [
+    `${NAME}: recovery words${walletName ? ` for "${walletName}"` : ''}`,
     `Saved ${new Date().toISOString().slice(0, 10)}`,
     '',
-    ...pendingWords.split(' ').map((w, i) => `${String(i + 1).padStart(2, ' ')}. ${w}`),
+    ...words.split(' ').map((w, i) => `${String(i + 1).padStart(2, ' ')}. ${w}`),
     '',
     'These 12 words are the wallet. Anyone who has them can take its NORTH.',
     'Keep this file offline (for example on a USB stick), not in email or cloud storage,',
     'and keep a copy on paper too. Nobody can recover the words for you.',
-    '',
-  ].join('\r\n');
-  const a = Object.assign(document.createElement('a'), { href: `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`, download: 'truenorth-wallet-recovery-words.txt' });
-  a.click();
-});
+  ]);
+}
+
+q('[data-save-words]').addEventListener('click', () => { if (pendingWords) saveWordsFile(pendingWords); });
+
+// The 12 words from whatever was pasted: plain words, or numbered ("1. abandon", one per line or
+// in a row, in any order) as in the saved file, whose other lines are then ignored.
+function wordsFromText(text) {
+  const numbered = [...String(text).matchAll(/(?:^|\s)(\d{1,2})[.)]\s*([A-Za-z]+)/g)];
+  if (numbered.length >= 12) {
+    const byNumber = new Map(numbered.map((m) => [Number(m[1]), m[2]]));
+    if ([...Array(12).keys()].every((i) => byNumber.has(i + 1))) {
+      return normalizeWords([...Array(12).keys()].map((i) => byNumber.get(i + 1)).join(' '));
+    }
+  }
+  return normalizeWords(text);
+}
 
 q('[data-create-written]').addEventListener('click', () => {
   // ask for 4 of the 12, in order, so a skipped or misordered paper copy is caught
@@ -104,6 +166,13 @@ q('[data-create-written]').addEventListener('click', () => {
   checkAt = [];
   while (checkAt.length < 4) checkAt.push(all.splice(crypto.getRandomValues(new Uint32Array(1))[0] % all.length, 1)[0]);
   checkAt.sort((a, b) => a - b);
+  renderCheck();
+  error('[data-check-error]');
+  show('check');
+  saveDraft('check');
+});
+
+function renderCheck() {
   q('[data-check-inputs]').replaceChildren(...checkAt.map((i) => {
     const label = document.createElement('label');
     label.textContent = `Word ${i + 1}`;
@@ -112,9 +181,7 @@ q('[data-create-written]').addEventListener('click', () => {
     label.append(input);
     return label;
   }));
-  error('[data-check-error]');
-  show('check');
-});
+}
 
 q('[data-check]').addEventListener('click', () => {
   const words = pendingWords.split(' ');
@@ -125,7 +192,7 @@ q('[data-check]').addEventListener('click', () => {
 });
 
 q('[data-restore]').addEventListener('click', () => {
-  const words = normalizeWords(q('[data-restore-words]').value);
+  const words = wordsFromText(q('[data-restore-words]').value);
   if (!wordsAreValid(words)) return error('[data-restore-error]', "These aren't 12 valid recovery words. Check the spelling and order.");
   error('[data-restore-error]');
   q('[data-restore-words]').value = '';
@@ -162,6 +229,7 @@ async function choosePassword() {
   q('[data-pw]').autocomplete = adding ? 'current-password' : 'new-password';
   error('[data-pw-error]');
   show('password');
+  await saveDraft('password');
 }
 
 q('[data-save]').addEventListener('click', async () => {
@@ -185,6 +253,7 @@ q('[data-save]').addEventListener('click', async () => {
     }
     if (mode === 'add') await addToSession(id, pending);
     else await startSession({ [id]: pending });
+    await clearDraft();
     pending = pendingWords = null;
     q('[data-pw]').value = q('[data-pw2]').value = '';
     closeWallet();
@@ -548,6 +617,8 @@ function resetSettings() {
   q('[data-shown-words]').replaceChildren();
   q('[data-shown-key]').hidden = true;
   q('[data-shown-key]').replaceChildren();
+  q('[data-save-shown]').hidden = true;
+  shownSecret = null;
   q('[data-forget-sure]').checked = false;
   q('[data-forget]').disabled = true;
 }
@@ -558,6 +629,8 @@ q('[data-show-words]').addEventListener('click', async () => {
   q('[data-show-pw]').value = '';
   error('[data-show-error]');
   q('[data-show-box]').hidden = true;
+  shownSecret = secret;
+  q('[data-save-shown]').hidden = false;
   if (secret.kind === 'core') {
     const opened = await W.openWallet(secret);
     const lines = W.coreBackup(opened).map((d) => Object.assign(document.createElement('pre'), { className: 'mono', textContent: d }));
@@ -568,6 +641,23 @@ q('[data-show-words]').addEventListener('click', async () => {
     q('[data-shown-words]').replaceChildren(...secret.secret.split(' ').map((w) => Object.assign(document.createElement('li'), { textContent: w })));
     q('[data-shown-words]').hidden = false;
   }
+});
+
+let shownSecret = null;   // what Settings is showing, for "Save to a file"
+q('[data-save-shown]').addEventListener('click', async () => {
+  if (!shownSecret) return;
+  const name = q('[data-name]').textContent;
+  if (shownSecret.kind !== 'core') return saveWordsFile(shownSecret.secret, name);
+  saveFile('truenorth-wallet-core-key.txt', [
+    `${NAME}: private key of "${name}" (a TrueNorth Core wallet)`,
+    `Saved ${new Date().toISOString().slice(0, 10)}`,
+    '',
+    ...W.coreBackup(await W.openWallet(shownSecret)),
+    '',
+    'These two descriptors are the wallet\'s private key. Anyone who has them can take its NORTH.',
+    'To use them: paste them into this extension\'s "Import a TrueNorth Core wallet", or import them',
+    'into TrueNorth Core with importdescriptors. Keep this file offline, not in email or cloud storage.',
+  ]);
 });
 
 q('[data-forget-sure]').addEventListener('change', (e) => { q('[data-forget]').disabled = !e.target.checked; });
@@ -589,10 +679,11 @@ async function start() {
   q('[data-net]').hidden = !REGTEST;
   q('[data-autolock]').textContent = String(AUTO_LOCK_MINUTES);
   q('[data-version]').textContent = `${NAME} ${chrome.runtime.getManifest().version}`;
-  if (!(await W.hasVault())) return show('welcome');
-  if (!(await sessionSecrets())) return show('locked');
+  if (!(await W.hasVault())) return (await resumeDraft()) || show('welcome');
+  if (!(await sessionSecrets())) return (await resumeDraft()) || show('locked');
   try {
     await open((await W.listWallets()).active);   // still unlocked from a moment ago
+    await resumeDraft();   // adding a wallet when the popup closed
   } catch {
     await lockNow();
     show('locked');

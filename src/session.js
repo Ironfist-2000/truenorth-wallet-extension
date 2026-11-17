@@ -37,6 +37,6 @@ export async function touchSession() {
 }
 
 export async function lockNow() {
-  await chrome.storage.session.remove(KEY);
+  await chrome.storage.session.remove([KEY, 'draft']);   // and any wallet being added (popup.js)
   await chrome.alarms.clear(LOCK_ALARM);
 }
