@@ -44,8 +44,11 @@ const taggedHash = (tag, msg) => { const t = sha256(new TextEncoder().encode(tag
 
 // Output script for any SegWit address of this network: P2QRH (v2), Taproot (v1) or v0.
 export function scriptFromAddress(address, net = NETWORKS.main) {
-  const lower = address.trim().toLowerCase();
+  const trimmed = address.trim();
   const bad = (why) => new Error(why);
+  // bech32 addresses are all lower case or all upper case; a mix is a mistyped (or tampered) address
+  if (/[a-z]/.test(trimmed) && /[A-Z]/.test(trimmed)) throw bad('That address is not valid (check for a typo).');
+  const lower = trimmed.toLowerCase();
   if (!lower.startsWith(net.hrp + '1')) throw bad(`Not a ${net.hrp === 'north' ? 'TrueNorth' : 'test network'} address.`);
   let decoded = null, words, encoding;
   try { decoded = bech32m.decode(lower, 120); encoding = bech32m; } catch { /* maybe v0 */ }

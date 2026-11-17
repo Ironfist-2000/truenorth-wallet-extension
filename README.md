@@ -74,6 +74,19 @@ reject, close, busy, no amount, a bad request, a locked wallet, and a page tryin
 - Everything is bundled; the extension loads no remote code. Permissions: `storage`, `alarms`, and the explorer's
   host.
 
+## Test vectors
+
+`test/vectors-test.mjs` checks the key, address and signing code (111 checks, no node needed) against TrueNorth
+Core's own P2QRH vectors (`src/test/data/p2qrh_wallet_vectors.json`, commit `db69e4e`) and severka-monitor's
+node-checked set (`truenorth-cold-address`, commit `7fc0125`), both pinned by SHA-256 in `test/vectors/`:
+derivation on mainnet, testnet4 and regtest, Core import descriptors, commitments, addresses that must be refused,
+signature hashes, signatures and a whole transaction Core mined.
+
+## License
+
+MIT (see `LICENSE`). Bundled: noble/scure libraries (MIT), @paulmillr/qr (MIT or Apache-2.0), IBM Plex Mono (SIL
+Open Font License, `src/fonts/`).
+
 ## Credits
 
 `src/lib/northkeys.js`, `northtx.js` and `payuri.js` come from the tncoin.xyz site (`src/lib/`); `wallet.js` is
