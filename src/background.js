@@ -1,17 +1,76 @@
-// Background service worker: locks the wallet when the auto-lock alarm fires, and opens the approval
-// window for payment requests from web pages (bridge.js). A request is kept in chrome.storage.session
-// until the approval window answers it; if the window is closed without an answer, the page is told
-// the user declined.
+// Background service worker:
+//   - locks the wallets when the auto-lock alarm fires (drops the unlocked secrets from
+//     chrome.storage.session, which is memory only and readable only by the extension's own pages);
+//   - opens the approval window for payment requests from web pages (bridge.js) and answers the page
+//     if the window is closed without a decision;
+//   - every 2 minutes, checks each wallet's public addresses for incoming payments (no keys needed,
+//     works while locked) and shows a notification and a badge, unless turned off in Settings.
 import { LOCK_ALARM, lockNow } from './session.js';
+import { EXPLORER } from './config.js';
+import { formatNorth } from './lib/northtx.js';
+
+const WATCH_ALARM = 'watch';
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === LOCK_ALARM) lockNow();
+  if (alarm.name === WATCH_ALARM) checkIncoming();
 });
 
-// Make sure storage.session stays private to the extension's own pages, whatever Chrome's default.
-const privateSession = () => chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-chrome.runtime.onInstalled.addListener(privateSession);
-chrome.runtime.onStartup.addListener(privateSession);
+// Make sure storage.session stays private to the extension's own pages, whatever Chrome's default,
+// and that the payment watch is scheduled.
+function setUp() {
+  chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 2 });
+}
+chrome.runtime.onInstalled.addListener(setUp);
+chrome.runtime.onStartup.addListener(setUp);
+
+// ---------------------------------------------------------------- incoming payments
+
+// Confirmed balance and transaction count over a wallet's watched addresses (set by the popup).
+async function totals(addresses) {
+  let balance = 0n, count = 0;
+  for (let i = 0; i < addresses.length; i += 100) {
+    const res = await fetch(`${EXPLORER}/api/v1/wallet/activity?addresses=${addresses.slice(i, i + 100).join(',')}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    for (const a of Object.values((await res.json()).activity)) { balance += BigInt(a.balance); count += a.tx_count; }
+  }
+  return { balance, count };
+}
+
+async function checkIncoming() {
+  const { wallets, settings, seen = {} } = await chrome.storage.local.get(['wallets', 'settings', 'seen']);
+  if (settings?.notify === false || !wallets?.list?.length) return;
+  let fresh = 0;
+  for (const w of wallets.list) {
+    if (!w.watch?.length) continue;
+    let now;
+    try { now = await totals(w.watch); } catch { continue; }   // explorer unreachable: try next time
+    const before = seen[w.id];
+    seen[w.id] = { balance: String(now.balance), count: now.count, watched: w.watch.length };
+    // compare only like with like: the first look, or a changed address list, just sets the baseline
+    if (!before || before.watched !== w.watch.length) continue;
+    const gained = now.balance - BigInt(before.balance);
+    if (now.count > before.count && gained > 0n) {
+      fresh++;
+      chrome.notifications.create(`in-${w.id}-${Date.now()}`, {
+        type: 'basic', iconUrl: 'icons/128.png', title: `Received ${formatNorth(gained)} NORTH`, message: `In ${w.name}.`, priority: 1,
+      });
+    }
+  }
+  await chrome.storage.local.set({ seen });
+  if (fresh) {
+    const { unseen = 0 } = await chrome.storage.local.get('unseen');
+    await chrome.storage.local.set({ unseen: unseen + fresh });
+    chrome.action.setBadgeText({ text: String(Math.min(unseen + fresh, 99)) });
+    chrome.action.setBadgeBackgroundColor({ color: '#141414' });
+  }
+}
+
+// The popup asks for a check right after it records new watched addresses.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type === 'check-incoming' && sender.id === chrome.runtime.id) checkIncoming();
+});
 
 // ---------------------------------------------------------------- payment requests from pages
 

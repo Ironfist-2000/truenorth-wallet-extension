@@ -14,7 +14,7 @@
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["provider.js"], "world": "MAIN", "run_at": "document_start", "all_frames": true },
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["bridge.js"], "run_at": "document_start", "all_frames": true }
   ],
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "notifications"],
   "host_permissions": ["__EXPLORER__/*"],
   "minimum_chrome_version": "116"
 }

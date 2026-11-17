@@ -6,7 +6,7 @@
 import { deriveFromWords, wordsAreValid, normalizeWords, coreRestoreCommands, coreDescriptors, descriptorChecksum, addressFromXonly } from './northkeys.js';
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { masterFromKey } from './coreimport.js';
-import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, vsize, DUST_LIMIT } from './northtx.js';
+import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET, EXPLORER } from '../config.js';
 
 // Unused addresses in a row before we stop looking: BIP-44's usual 20 for a words wallet; 100 for a
@@ -146,6 +146,69 @@ export async function removeWallet(id) {
   if (store.active === id) store.active = store.list[0]?.id ?? null;
   await save(store);
   return store.active;
+}
+
+// Re-encrypts every wallet under a new password. False if the current password is wrong.
+export async function changePassword(current, next) {
+  const store = await load();
+  const secrets = [];
+  for (const w of store.list) {
+    const secret = await unseal(w.vault, current);
+    if (secret === null) return false;
+    secrets.push(secret);
+  }
+  for (let i = 0; i < store.list.length; i++) store.list[i].vault = await seal(secrets[i], next);
+  await save(store);
+  return true;
+}
+
+// The public addresses the background checks for incoming payments (no secrets). True if changed.
+export async function setWatched(id, addresses) {
+  const store = await load();
+  const w = store.list.find((x) => x.id === id);
+  const list = [...new Set(addresses)].slice(0, 100);
+  if (!w || JSON.stringify(w.watch) === JSON.stringify(list)) return false;
+  w.watch = list;
+  await save(store);
+  return true;
+}
+
+// ---------------------------------------------------------------- settings, address book
+
+const SETTINGS = 'settings';
+export const DEFAULT_SETTINGS = { autoLockMinutes: 15, notify: true };
+
+export async function getSettings() {
+  const { [SETTINGS]: s } = await chrome.storage.local.get(SETTINGS);
+  return { ...DEFAULT_SETTINGS, ...s };
+}
+
+export async function setSettings(patch) {
+  await chrome.storage.local.set({ [SETTINGS]: { ...(await getSettings()), ...patch } });
+}
+
+const CONTACTS = 'contacts';
+
+// [{ name, address }], by name.
+export async function listContacts() {
+  const { [CONTACTS]: list = [] } = await chrome.storage.local.get(CONTACTS);
+  return list.filter((c) => c.net === NET.hrp).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Adds or renames a contact. Throws if the address isn't valid on this network.
+export async function saveContact(name, address) {
+  const addr = String(address).trim().toLowerCase();
+  scriptFromAddress(addr, NET);
+  const clean = String(name).trim().slice(0, 40);
+  if (!clean) throw new Error('Give the contact a name.');
+  const { [CONTACTS]: list = [] } = await chrome.storage.local.get(CONTACTS);
+  const rest = list.filter((c) => !(c.address === addr && c.net === NET.hrp));
+  await chrome.storage.local.set({ [CONTACTS]: [...rest, { name: clean, address: addr, net: NET.hrp }] });
+}
+
+export async function removeContact(address) {
+  const { [CONTACTS]: list = [] } = await chrome.storage.local.get(CONTACTS);
+  await chrome.storage.local.set({ [CONTACTS]: list.filter((c) => !(c.address === address && c.net === NET.hrp)) });
 }
 
 export async function deleteVault() {
@@ -306,7 +369,88 @@ function mergeHistory(answers) {
 }
 
 export async function feeRate() {
-  try { return BigInt((await api('fees')).normal); } catch { return 2n; }
+  return (await fees()).normal;
+}
+
+// Fee rates in miettes per vbyte: slow (the relay minimum), normal (~6 blocks), fast (~2 blocks).
+export async function fees() {
+  try {
+    const f = await api('fees');
+    return { slow: BigInt(f.minimum), normal: BigInt(f.normal), fast: BigInt(f.fast) };
+  } catch {
+    return { slow: 1n, normal: 2n, fast: 2n };
+  }
+}
+
+// ---------------------------------------------------------------- payments this wallet sent
+//
+// The explorer lists confirmed coins only, so a payment shows as pending (and can be sped up) from
+// the wallet's own record of it: public details only -- amounts, scripts, the coins it spends and
+// their addresses (to find their keys again) -- kept per wallet in chrome.storage.local.
+
+const OUTGOING = 'outgoing';
+const KEEP = 50;
+
+export async function outgoing(walletId) {
+  const { [OUTGOING]: all = {} } = await chrome.storage.local.get(OUTGOING);
+  return all[walletId] || [];
+}
+
+async function saveOutgoing(walletId, list) {
+  const { [OUTGOING]: all = {} } = await chrome.storage.local.get(OUTGOING);
+  all[walletId] = list.slice(0, KEEP);
+  await chrome.storage.local.set({ [OUTGOING]: all });
+}
+
+export async function recordOutgoing(walletId, plan, id, to, rate) {
+  const rec = {
+    txid: id, time: Math.floor(Date.now() / 1000), to, status: 'pending',
+    amount: String(plan.tx.outputs[0].amount), fee: String(plan.fee), rate: String(rate),
+    version: plan.tx.version, locktime: plan.tx.locktime,
+    inputs: plan.tx.inputs.map((inp, k) => ({ txid: inp.txid, vout: inp.vout, amount: String(plan.prevouts[k].amount), script: bytesToHex(plan.prevouts[k].script), address: plan.keys[k].address })),
+    outputs: plan.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
+  };
+  await saveOutgoing(walletId, [rec, ...(await outgoing(walletId)).filter((r) => r.txid !== id)]);
+  return rec;
+}
+
+export async function updateOutgoing(walletId, id, patch) {
+  const list = await outgoing(walletId);
+  const r = list.find((x) => x.txid === id);
+  if (r) { Object.assign(r, patch); await saveOutgoing(walletId, list); }
+}
+
+/**
+ * A replacement for a pending payment at a higher fee rate (replace-by-fee): the same coins, the
+ * same payment, the extra fee taken from the change -- or, for a "Max" payment with no change, from
+ * the amount sent. Throws Error('funds') if the change can't cover it, Error('keys') if the wallet
+ * can't find a key (refresh first).
+ */
+export function prepareBump(rec, wallet, rate) {
+  rate = BigInt(rate);
+  const prevouts = rec.inputs.map((i) => ({ amount: BigInt(i.amount), script: hexToBytes(i.script) }));
+  const keys = rec.inputs.map((i) => wallet.keys.get(i.address));
+  if (keys.some((k) => !k)) throw new Error('keys');
+  const total = prevouts.reduce((n, p) => n + p.amount, 0n);
+  const pay = { amount: BigInt(rec.outputs[0].amount), script: hexToBytes(rec.outputs[0].script) };
+  const change = rec.outputs[1] ? hexToBytes(rec.outputs[1].script) : null;
+  const n = prevouts.length;
+  let outputs, fee;
+  if (change) {
+    const feeWith = rate * BigInt(vsize(n, [pay.script, change]));
+    const left = total - pay.amount - feeWith;
+    if (left >= DUST_LIMIT) { outputs = [pay, { amount: left, script: change }]; fee = feeWith; }
+    else if (total - pay.amount >= rate * BigInt(vsize(n, [pay.script]))) { outputs = [pay]; fee = total - pay.amount; }
+    else throw new Error('funds');
+  } else {
+    fee = rate * BigInt(vsize(n, [pay.script]));
+    if (total - fee < DUST_LIMIT) throw new Error('funds');
+    outputs = [{ amount: total - fee, script: pay.script }];
+  }
+  // a replacement must pay more in total, by at least the relay rate (1/vbyte) for its own size
+  if (fee < BigInt(rec.fee) + BigInt(vsize(n, outputs.map((o) => o.script)))) throw new Error('too-small');
+  const tx = { version: rec.version, locktime: rec.locktime, inputs: rec.inputs.map((i) => ({ txid: i.txid, vout: i.vout, sequence: 0xfffffffd })), outputs };
+  return { tx, prevouts, keys, fee, change: outputs[1]?.amount ?? 0n };
 }
 
 // An unsigned payment, ready to review. amount is miettes, or 'max' for everything spendable.

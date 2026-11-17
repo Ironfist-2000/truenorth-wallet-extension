@@ -31,9 +31,11 @@ export async function removeFromSession(id) {
   await chrome.storage.session.set({ [KEY]: { all } });
 }
 
-// Pushes the auto-lock back to AUTO_LOCK_MINUTES from now.
+// Pushes the auto-lock back: the user's setting (Settings -> Security), AUTO_LOCK_MINUTES by default.
 export async function touchSession() {
-  await chrome.alarms.create(LOCK_ALARM, { delayInMinutes: AUTO_LOCK_MINUTES });
+  const { settings } = await chrome.storage.local.get('settings');
+  const minutes = Number(settings?.autoLockMinutes) || AUTO_LOCK_MINUTES;
+  await chrome.alarms.create(LOCK_ALARM, { delayInMinutes: minutes });
 }
 
 export async function lockNow() {

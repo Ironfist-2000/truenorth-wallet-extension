@@ -120,7 +120,8 @@ ok('transactions list the payment in and out', rows.some((r) => r.includes('Rece
 
 // ---- Max sends everything
 const all = cli('getnewaddress', '', 'bech32m');
-await p.click('[data-tab="send"]'); await p.click('[data-send-another]');
+await p.click('[data-tab="send"]');   // reopening Send after a payment starts a fresh form
+ok('Send starts fresh after a payment', await p.isVisible('[data-send-form]') && await p.isHidden('[data-sent]'));
 // wait for the change from the first payment to settle (spendable no longer 5, nothing on its way out)
 for (let i = 0; i < 40; i++) {
   const sp = (await p.textContent('[data-spendable]')).trim(), pend = await p.textContent('[data-pending]');

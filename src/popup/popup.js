@@ -16,6 +16,8 @@ let wallet = null;        // { id, kind, secret, master, keys } while open
 let state = null;         // the last refresh
 let plan = null;          // the payment under review
 let sendAll = false;      // the amount came from Max
+let planRate = null;      // its fee rate, and where it goes
+let planTo = null;
 let pendingWords = null;  // new words being written down and checked (create)
 let pending = null;       // { kind, secret } waiting for a password (create / restore / Core import)
 // How a new wallet is being added: 'first' (no wallets yet: choose a password), 'add' (unlocked:
@@ -407,6 +409,8 @@ async function reloadOnce() {
   q('[data-pending]').textContent = parts.join(' · ');
   q('[data-indexing]').hidden = !state.indexing;
   q('[data-head-address]').textContent = `${state.receive.slice(0, 8)}…${state.receive.slice(-4)}`;
+  if (await W.setWatched(wallet.id, [...state.used, state.receive])) chrome.runtime.sendMessage({ type: 'check-incoming' }).catch(() => {});
+  checkPending(mine);
   if (q('[data-address]').textContent !== state.receive) {
     q('[data-address]').textContent = state.receive;
     q('[data-qr]').innerHTML = encodeQR(state.receive.toUpperCase(), 'svg');   // our own SVG; upper case is a denser bech32 QR
@@ -435,15 +439,83 @@ q('[data-head-copy]').addEventListener('click', () => copyAddress('[data-head-co
 function tab(name) {
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const p of document.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== name;
-  if (name === 'history' && wallet) reload();   // re-scan first: reload() then builds the list with any new change address
+  if (name === 'history' && wallet) reload();
+  if (name === 'send') {
+    if (!q('[data-sent]').hidden) resetSend();   // a finished payment: start a fresh one
+    loadRates(); loadContacts();
+  }   // re-scan first: reload() then builds the list with any new change address
 }
+q('[data-expand]').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?full=1') });
+  window.close();
+});
+
 for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { tab(b.dataset.tab); touchSession(); });
 
 // ---------------------------------------------------------------- send
 
+// ---- fee choice: slow / normal / fast from the explorer's estimates, or a custom rate
+let feeChoice = 'normal';
+let rates = null;   // { slow, normal, fast } in miettes per vbyte
+
+async function loadRates() {
+  rates = await W.fees();
+  q('[data-fee-note]').textContent = `Slow ${rates.slow}, normal ${rates.normal}, fast ${rates.fast} miettes per vbyte. Higher confirms sooner when blocks are full.`;
+}
+
+function chosenRate() {
+  if (feeChoice !== 'custom') return rates[feeChoice];
+  const v = q('[data-fee-custom]').value.trim();
+  if (!/^\d{1,6}$/.test(v) || BigInt(v) < rates.slow) throw new Error(`Enter a whole number of miettes per vbyte, at least ${rates.slow}.`);
+  return BigInt(v);
+}
+
+for (const b of document.querySelectorAll('[data-fee]')) {
+  b.addEventListener('click', () => {
+    feeChoice = b.dataset.fee;
+    for (const x of document.querySelectorAll('[data-fee]')) x.setAttribute('aria-checked', String(x === b));
+    q('[data-fee-custom-row]').hidden = feeChoice !== 'custom';
+    sendAll = false;
+  });
+}
+
+// ---- address book
+let contacts = [];
+const shortAddr = (a) => `${a.slice(0, 10)}…${a.slice(-6)}`;
+
+async function loadContacts() {
+  contacts = await W.listContacts();
+}
+
+function showToName() {
+  const to = q('[data-to-address]').value.trim().toLowerCase();
+  const c = contacts.find((x) => x.address === to);
+  q('[data-to-name]').textContent = c ? `Saved as “${c.name}”` : '';
+  q('[data-to-name]').hidden = !c;
+}
+q('[data-to-address]').addEventListener('input', showToName);
+
+q('[data-contacts-toggle]').addEventListener('click', async () => {
+  const list = q('[data-contacts-pick]');
+  if (!list.hidden) { list.hidden = true; return; }
+  await loadContacts();
+  list.replaceChildren(...(contacts.length ? contacts.map((c) => {
+    const li = document.createElement('li');
+    const b = Object.assign(document.createElement('button'), { type: 'button' });
+    b.append(Object.assign(document.createElement('span'), { className: 'cname', textContent: c.name }), Object.assign(document.createElement('span'), { className: 'caddr', textContent: c.address }));
+    b.addEventListener('click', () => { q('[data-to-address]').value = c.address; list.hidden = true; showToName(); q('[data-amount]').focus(); });
+    li.append(b);
+    return li;
+  }) : [Object.assign(document.createElement('li'), { className: 'muted small', textContent: 'No saved addresses yet. You can save one after sending, or in Settings.' })]));
+  list.hidden = false;
+});
+
 function resetSend() {
   plan = null;
   sendAll = false;
+  q('[data-contacts-pick]').hidden = true;
+  q('[data-to-name]').hidden = true;
+  q('[data-save-contact]').hidden = true;
   q('[data-to-address]').value = q('[data-amount]').value = '';
   error('[data-send-error]');
   error('[data-confirm-error]');
@@ -457,7 +529,8 @@ q('[data-max]').addEventListener('click', async () => {
   error('[data-send-error]');
   const to = q('[data-to-address]').value.trim();
   try {
-    const rate = await W.feeRate();
+    if (!rates) await loadRates();
+    const rate = chosenRate();
     const p = W.preparePayment(state, to || state.receive, 'max', rate);
     q('[data-amount]').value = fmt(p.tx.outputs[0].amount);
     sendAll = true;
@@ -474,8 +547,10 @@ q('[data-review]').addEventListener('click', async () => {
   const to = q('[data-to-address]').value.trim().toLowerCase();
   let amount;
   try {
+    if (!rates) await loadRates();
+    planRate = chosenRate();
     amount = sendAll ? 'max' : parseNorth(q('[data-amount]').value);
-    plan = W.preparePayment(state, to, amount, await W.feeRate());
+    plan = W.preparePayment(state, to, amount, planRate);
   } catch (e) {
     const msg = String(e.message || e);
     return error('[data-send-error]', /enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
@@ -484,8 +559,13 @@ q('[data-review]').addEventListener('click', async () => {
   if (sendAll) q('[data-amount]').value = fmt(sent);
   q('[data-r-to]').textContent = to;
   q('[data-r-amount]').textContent = `${fmt(sent)} NORTH`;
-  q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH`;
+  q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH (${planRate} per vbyte)`;
   q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
+  // a first payment to an address is where a typo or a look-alike address costs the most
+  await loadContacts();
+  const known = contacts.some((c) => c.address === to) || (await W.outgoing(wallet.id)).some((r) => r.to === to);
+  q('[data-r-new]').hidden = known;
+  planTo = to;
   q('[data-send-form]').hidden = true;
   q('[data-review-box]').hidden = false;
 });
@@ -502,9 +582,12 @@ q('[data-confirm]').addEventListener('click', async () => {
   error('[data-confirm-error]');
   try {
     const id = await W.send(plan);
+    await W.recordOutgoing(wallet.id, plan, id, planTo, planRate);
     plan = null;
     q('[data-review-box]').hidden = true;
     q('[data-sent]').hidden = false;
+    q('[data-contact-name]').value = '';
+    q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
     const link = q('[data-sent-link]');
     link.href = `${EXPLORER}/tx/${id}`;
     link.textContent = `${id.slice(0, 16)}…`;
@@ -518,6 +601,18 @@ q('[data-confirm]').addEventListener('click', async () => {
 });
 
 q('[data-send-another]').addEventListener('click', resetSend);
+
+q('[data-save-contact]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await W.saveContact(q('[data-contact-name]').value, planTo);
+  } catch (err) {
+    return error('[data-confirm-error]', String(err.message || err));
+  }
+  await loadContacts();
+  q('[data-save-contact]').hidden = true;
+  q('[data-sent-status]').textContent = `Saved to your address book. ${q('[data-sent-status]').textContent}`;
+});
 
 // Shows the payment's confirmations until it has one, then refreshes the balance.
 async function follow(id) {
@@ -568,7 +663,12 @@ async function loadHistoryOnce() {
     return;
   }
   if (mine !== session) return;
-  q('[data-history-empty]').hidden = list.length > 0;
+  const mineOut = await W.outgoing(wallet.id);
+  if (mine !== session) return;
+  const confirmed = new Set(list.map((t) => t.txid));
+  const pending = mineOut.filter((r) => r.status === 'pending' && !confirmed.has(r.txid));
+  historyList = list;
+  q('[data-history-empty]').hidden = list.length + pending.length > 0;
   const svg = (id) => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('class', 'ic');
@@ -577,15 +677,30 @@ async function loadHistoryOnce() {
     s.append(u);
     return s;
   };
-  q('[data-history]').replaceChildren(...list.map((t) => {
+  const pendingRows = pending.map((r) => {
+    const li = Object.assign(document.createElement('li'), { className: 'pending' });
+    const kind = Object.assign(document.createElement('span'), { className: 'kind' });
+    kind.append(svg('#i-clock'));
+    const what = Object.assign(document.createElement('span'), { className: 'what' });
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: 'Sending' });
+    a.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'Pending' }));
+    const when = Object.assign(document.createElement('span'), { className: 'when', textContent: new Date(r.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
+    what.append(a, when);
+    const amount = Object.assign(document.createElement('span'), { className: 'num', textContent: `−${fmt(BigInt(r.amount) + BigInt(r.fee))}` });
+    li.append(kind, what, amount);
+    li.addEventListener('click', () => showTx({ pending: r }));
+    return li;
+  });
+  q('[data-history]').replaceChildren(...pendingRows, ...list.map((t) => {
     const incoming = t.delta >= 0n;
     const li = document.createElement('li');
+    li.addEventListener('click', () => showTx({ confirmed: t, rec: mineOut.find((r) => r.txid === t.txid) }));
     if (incoming) li.className = 'in';
     const kind = Object.assign(document.createElement('span'), { className: 'kind' });
     kind.append(svg(t.coinbase ? '#i-mined' : incoming ? '#i-receive' : '#i-send'));
     const what = Object.assign(document.createElement('span'), { className: 'what' });
-    const a = Object.assign(document.createElement('a'), { href: `${EXPLORER}/tx/${t.txid}`, target: '_blank', rel: 'noopener' });
-    a.textContent = t.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent';
+    // the whole row opens the details (which link to the explorer)
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent' });
     const when = Object.assign(document.createElement('span'), { className: 'when' });
     when.textContent = new Date(t.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     what.append(a, when);
@@ -596,10 +711,156 @@ async function loadHistoryOnce() {
   }));
 }
 
+let historyList = [];
+
+// Pending payments: confirmed now? (Then the next history load lists them.)
+async function checkPending(mine) {
+  const list = await W.outgoing(wallet.id);
+  let changed = false;
+  for (const r of list.filter((x) => x.status === 'pending')) {
+    const s = await W.txStatus(r.txid);
+    if (mine !== session) return;
+    if (s && s.confirmations > 0) { await W.updateOutgoing(wallet.id, r.txid, { status: 'confirmed' }); changed = true; }
+  }
+  if (changed && !q('[data-pane="history"]').hidden) loadHistory();
+}
+
+// ---------------------------------------------------------------- transaction details, speed up
+
+let shown = null;   // the pending record shown, for Speed up
+let bumpPlan = null, bumpRate = null;
+const when = (t) => new Date(t * 1000).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+async function showTx({ pending, confirmed, rec }) {
+  shown = pending || null;
+  bumpPlan = null;
+  error('[data-bump-error]');
+  const r = pending || rec;
+  const id = pending ? pending.txid : confirmed.txid;
+  if (pending) {
+    q('[data-tx-title]').textContent = 'Sending';
+    q('[data-tx-amount]').textContent = `−${fmt(BigInt(r.amount))} NORTH`;
+    q('[data-tx-status]').textContent = 'Pending: waiting for a block (about 2 minutes)';
+    q('[data-tx-date]').textContent = when(r.time);
+  } else {
+    const incoming = confirmed.delta >= 0n;
+    q('[data-tx-title]').textContent = confirmed.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent';
+    q('[data-tx-amount]').textContent = `${incoming ? '+' : '−'}${fmt(incoming ? confirmed.delta : -confirmed.delta)} NORTH`;
+    q('[data-tx-status]').textContent = `Confirmed (${confirmed.confirmations ?? '?'} confirmation${confirmed.confirmations === 1 ? '' : 's'})`;
+    q('[data-tx-date]').textContent = when(confirmed.time);
+  }
+  for (const k of ['to', 'fee']) { q(`[data-tx-${k}]`).hidden = !r; q(`[data-tx-${k}-label]`).hidden = !r; }
+  if (r) {
+    const c = contacts.find((x) => x.address === r.to);
+    q('[data-tx-to]').textContent = c ? `${c.name} · ${r.to}` : r.to;
+    q('[data-tx-fee]').textContent = `${fmt(BigInt(r.fee))} NORTH (${r.rate} per vbyte)`;
+  }
+  q('[data-tx-link]').href = `${EXPLORER}/tx/${id}`;
+  q('[data-tx-link]').textContent = `${id.slice(0, 16)}…`;
+  q('[data-bump-box]').hidden = !pending;
+  show('tx');
+  if (pending) prepareBumpView();
+}
+
+async function prepareBumpView() {
+  q('[data-bump]').disabled = true;
+  try {
+    if (!rates) await loadRates();
+    const old = BigInt(shown.rate);
+    bumpRate = [rates.fast, old + old / 2n, old + 1n].reduce((a, b) => (b > a ? b : a));
+    bumpPlan = W.prepareBump(shown, wallet, bumpRate);
+  } catch (e) {
+    q('[data-bump-fee]').textContent = q('[data-bump-rate]').textContent = '–';
+    return error('[data-bump-error]', e.message === 'funds' ? 'The change in this payment is too small to pay a higher fee.' : e.message === 'keys' ? 'Refreshing the wallet first: try again in a moment.' : String(e.message || e));
+  }
+  q('[data-bump-fee]').textContent = `${fmt(bumpPlan.fee)} NORTH (was ${fmt(BigInt(shown.fee))})`;
+  q('[data-bump-rate]').textContent = `${bumpRate} per vbyte (was ${shown.rate})`;
+  q('[data-bump]').disabled = false;
+}
+
+q('[data-bump]').addEventListener('click', async () => {
+  if (!bumpPlan) return;
+  const btn = q('[data-bump]');
+  btn.disabled = true;
+  error('[data-bump-error]');
+  try {
+    const id = await W.send(bumpPlan);
+    await W.updateOutgoing(wallet.id, shown.txid, { status: 'replaced', replacedBy: id });
+    const rec = await W.recordOutgoing(wallet.id, bumpPlan, id, shown.to, bumpRate);
+    bumpPlan = null;
+    await showTx({ pending: rec });
+    q('[data-tx-status]').textContent = 'Pending, with the higher fee: waiting for a block';
+    loadHistory();
+  } catch (e) {
+    error('[data-bump-error]', String(e.message || e));
+    btn.disabled = false;
+  }
+});
+
 // ---------------------------------------------------------------- settings
 
-function resetSettings() {
+async function renderContacts() {
+  await loadContacts();
+  q('[data-contacts-empty]').hidden = contacts.length > 0;
+  q('[data-contacts-manage]').replaceChildren(...contacts.map((c) => {
+    const li = document.createElement('li');
+    const info = document.createElement('span');
+    info.append(Object.assign(document.createElement('span'), { className: 'cname', textContent: c.name }), Object.assign(document.createElement('span'), { className: 'caddr', textContent: c.address }));
+    const del = Object.assign(document.createElement('button'), { type: 'button', className: 'icon', title: `Remove ${c.name}` });
+    del.setAttribute('aria-label', `Remove ${c.name}`);
+    del.dataset.contactRemove = c.address;
+    del.innerHTML = '<svg class="ic"><use href="#i-x" /></svg>';   // our own markup, no user text
+    del.addEventListener('click', async () => { await W.removeContact(c.address); renderContacts(); });
+    li.append(info, del);
+    return li;
+  }));
+}
+
+q('[data-contact-add]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await W.saveContact(q('[data-contact-add-name]').value, q('[data-contact-add-address]').value);
+  } catch (err) {
+    return error('[data-contact-add-error]', String(err.message || err));
+  }
+  error('[data-contact-add-error]');
+  q('[data-contact-add-name]').value = q('[data-contact-add-address]').value = '';
+  renderContacts();
+});
+
+q('[data-autolock-select]').addEventListener('change', async (e) => {
+  await W.setSettings({ autoLockMinutes: Number(e.target.value) });
+  await touchSession();   // the new time applies from now
+});
+q('[data-notify]').addEventListener('change', (e) => W.setSettings({ notify: e.target.checked }));
+
+q('[data-cp-form]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  q('[data-cp-done]').hidden = true;
+  const old = q('[data-cp-old]').value, next = q('[data-cp-new]').value, again = q('[data-cp-new2]').value;
+  if (next.length < 8) return error('[data-cp-error]', 'Use at least 8 characters.');
+  if (next !== again) return error('[data-cp-error]', "The new passwords don't match.");
+  const btn = q('[data-cp-form] button');
+  btn.disabled = true;
+  try {
+    if (!(await W.changePassword(old, next))) return error('[data-cp-error]', 'The current password is wrong.');
+  } finally {
+    btn.disabled = false;
+  }
+  error('[data-cp-error]');
+  for (const k of ['old', 'new', 'new2']) q(`[data-cp-${k}]`).value = '';
+  q('[data-cp-done]').hidden = false;
+});
+
+async function resetSettings() {
   const core = wallet?.kind === 'core';
+  const settings = await W.getSettings();
+  q('[data-autolock-select]').value = String(settings.autoLockMinutes);
+  q('[data-notify]').checked = settings.notify;
+  for (const k of ['old', 'new', 'new2']) q(`[data-cp-${k}]`).value = '';
+  error('[data-cp-error]');
+  q('[data-cp-done]').hidden = true;
+  renderContacts();
   q('[data-settings-for]').textContent = `For ${q('[data-name]').textContent}`;
   q('[data-backup-title]').textContent = core ? 'Private key' : 'Recovery words';
   q('[data-backup-note]').textContent = core
@@ -677,7 +938,11 @@ async function start() {
   document.title = NAME;
   q('.brand-title').textContent = NAME;
   q('[data-net]').hidden = !REGTEST;
-  q('[data-autolock]').textContent = String(AUTO_LOCK_MINUTES);
+  for (const el of document.querySelectorAll('[data-autolock]')) el.textContent = String(AUTO_LOCK_MINUTES);
+  if (new URLSearchParams(location.search).has('full')) document.body.classList.add('full');
+  // opening the wallet counts as seeing any "NORTH arrived" notifications
+  chrome.action.setBadgeText({ text: '' });
+  chrome.storage.local.set({ unseen: 0 });
   q('[data-version]').textContent = `${NAME} ${chrome.runtime.getManifest().version}`;
   if (!(await W.hasVault())) return (await resumeDraft()) || show('welcome');
   if (!(await sessionSecrets())) return (await resumeDraft()) || show('locked');

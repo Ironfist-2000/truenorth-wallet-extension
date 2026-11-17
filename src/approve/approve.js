@@ -181,6 +181,8 @@ q('[data-pay]').addEventListener('click', async () => {
   error('[data-pay-error]');
   try {
     const txid = await W.send(plan);
+    // recorded like a payment from the popup: Activity shows it as pending, and it can be sped up
+    await W.recordOutgoing(q('[data-from]').value, plan, txid, request.address, rate);
     plan = null;
     step('review', false);
     step('done');

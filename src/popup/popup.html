@@ -15,6 +15,10 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h11" /></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
@@ -33,6 +37,7 @@
     </div>
     <span class="brand-title" data-when-closed>TrueNorth Wallet</span>
     <span class="spacer"></span>
+    <button class="icon" type="button" data-expand data-when-open hidden title="Open in a tab" aria-label="Open in a tab"><svg class="ic"><use href="#i-expand" /></svg></button>
     <button class="icon" type="button" data-to="settings" data-when-open hidden title="Settings" aria-label="Settings"><svg class="ic"><use href="#i-gear" /></svg></button>
     <button class="icon" type="button" data-lock data-when-open hidden title="Lock" aria-label="Lock"><svg class="ic"><use href="#i-lock" /></svg></button>
   </header>
@@ -173,10 +178,25 @@
 
       <div class="pane" data-pane="send" hidden>
         <div class="card" data-send-form>
-          <label>To<input type="text" data-to-address autocomplete="off" spellcheck="false" class="mono" placeholder="north1z…" /></label>
+          <label>To
+            <span class="to-field"><input type="text" data-to-address autocomplete="off" spellcheck="false" class="mono" placeholder="north1z…" /><button class="icon" type="button" data-contacts-toggle title="Address book" aria-label="Address book"><svg class="ic"><use href="#i-book" /></svg></button></span>
+          </label>
+          <ul class="picker" data-contacts-pick hidden></ul>
+          <span class="muted small" data-to-name hidden></span>
           <label>Amount
             <span class="amount-field"><input type="text" data-amount inputmode="decimal" autocomplete="off" placeholder="0.0" /><span class="unit">NORTH</span><button class="chip" type="button" data-max>Max</button></span>
           </label>
+          <div class="fee-choice">
+            <span class="label">Network fee</span>
+            <div class="segmented" role="radiogroup" aria-label="Network fee">
+              <button type="button" role="radio" data-fee="slow">Slow</button>
+              <button type="button" role="radio" data-fee="normal" aria-checked="true">Normal</button>
+              <button type="button" role="radio" data-fee="fast">Fast</button>
+              <button type="button" role="radio" data-fee="custom">Custom</button>
+            </div>
+            <label data-fee-custom-row hidden>Miettes per vbyte<input type="text" data-fee-custom inputmode="numeric" autocomplete="off" placeholder="2" /></label>
+            <span class="muted small" data-fee-note></span>
+          </div>
           <p class="error" data-send-error hidden></p>
           <button class="btn primary" type="button" data-review>Review</button>
         </div>
@@ -188,6 +208,7 @@
             <dt>Network fee</dt><dd data-r-fee></dd>
             <dt>Total</dt><dd class="strong" data-r-total></dd>
           </dl>
+          <p class="warn" data-r-new hidden>First payment to this address. Check it carefully: compare more than the first and last few characters.</p>
           <p class="error" data-confirm-error hidden></p>
           <div class="bar">
             <button class="btn" type="button" data-cancel>Back</button>
@@ -199,6 +220,10 @@
           <p class="strong">Sent</p>
           <p class="small">Transaction <a data-sent-link target="_blank" rel="noopener"></a></p>
           <p class="muted small" data-sent-status></p>
+          <form class="inline-form" data-save-contact hidden>
+            <input type="text" data-contact-name maxlength="40" placeholder="Name for this address" aria-label="Contact name" />
+            <button class="btn small" type="submit">Save to address book</button>
+          </form>
           <button class="btn" type="button" data-send-another>Send another payment</button>
         </div>
       </div>
@@ -206,6 +231,27 @@
       <div class="pane" data-pane="history">
         <ul class="activity" data-history></ul>
         <p class="muted small center-text" data-history-empty hidden>No transactions yet. Receive some NORTH to get started.</p>
+      </div>
+    </section>
+
+    <section class="flow" data-view="tx" hidden>
+      <div class="subhead"><button class="icon" type="button" data-to="open" aria-label="Back"><svg class="ic"><use href="#i-back" /></svg></button><h1 data-tx-title>Transaction</h1></div>
+      <div class="card">
+        <div class="review-amount" data-tx-amount></div>
+        <dl class="rows">
+          <dt>Status</dt><dd data-tx-status></dd>
+          <dt>Date</dt><dd data-tx-date></dd>
+          <dt data-tx-to-label>To</dt><dd class="mono small" data-tx-to></dd>
+          <dt data-tx-fee-label>Network fee</dt><dd data-tx-fee></dd>
+          <dt>Transaction</dt><dd><a class="mono small" data-tx-link target="_blank" rel="noopener"></a></dd>
+        </dl>
+      </div>
+      <div class="card" data-bump-box hidden>
+        <h2>Speed it up</h2>
+        <p class="muted small">Sends the same payment again with a higher fee, so a miner takes it sooner. Only one of the two can confirm; the payment still arrives once.</p>
+        <dl class="rows"><dt>New fee</dt><dd data-bump-fee></dd><dt>Fee rate</dt><dd data-bump-rate></dd></dl>
+        <p class="error" data-bump-error hidden></p>
+        <button class="btn primary" type="button" data-bump>Speed up</button>
       </div>
     </section>
 
@@ -225,8 +271,38 @@
         <button class="btn small" type="button" data-save-shown hidden><svg class="ic sm"><use href="#i-save" /></svg> Save to a file</button>
       </div>
       <div class="card">
-        <h2>Auto-lock</h2>
-        <p class="muted small">The wallet locks itself after <span data-autolock></span> minutes without use, and whenever the browser closes.</p>
+        <h2>Address book</h2>
+        <ul class="contacts" data-contacts-manage></ul>
+        <p class="muted small" data-contacts-empty>No saved addresses yet.</p>
+        <form class="stack" data-contact-add>
+          <input type="text" data-contact-add-name maxlength="40" placeholder="Name" aria-label="Name" />
+          <input type="text" data-contact-add-address class="mono" placeholder="north1z…" aria-label="Address" spellcheck="false" autocomplete="off" />
+          <p class="error" data-contact-add-error hidden></p>
+          <button class="btn small" type="submit">Add to address book</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Security</h2>
+        <label>Lock after
+          <select data-autolock-select>
+            <option value="5">5 minutes without use</option>
+            <option value="15">15 minutes without use</option>
+            <option value="30">30 minutes without use</option>
+            <option value="60">1 hour without use</option>
+          </select>
+        </label>
+        <p class="muted small">It also locks whenever the browser closes. (Default: <span data-autolock></span> minutes.)</p>
+        <label class="check"><input type="checkbox" data-notify /> Notify me when NORTH arrives</label>
+        <p class="muted small">Checks your wallets' public addresses every 2 minutes, even while locked.</p>
+        <h2 class="sub">Change password</h2>
+        <form class="stack" data-cp-form>
+          <input type="password" data-cp-old autocomplete="current-password" placeholder="Current password" aria-label="Current password" />
+          <input type="password" data-cp-new autocomplete="new-password" placeholder="New password (at least 8 characters)" aria-label="New password" />
+          <input type="password" data-cp-new2 autocomplete="new-password" placeholder="New password again" aria-label="New password again" />
+          <p class="error" data-cp-error hidden></p>
+          <p class="muted small" data-cp-done hidden>Password changed. It unlocks all your wallets from now on.</p>
+          <button class="btn small" type="submit">Change password</button>
+        </form>
       </div>
       <div class="card">
         <h2>Remove this wallet</h2>
