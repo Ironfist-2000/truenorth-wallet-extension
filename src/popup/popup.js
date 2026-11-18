@@ -59,7 +59,7 @@ async function back() {
 // closes; cleared on finishing, cancelling or locking) and picked up when the popup opens again.
 // Passwords are never kept.
 const DRAFT = 'draft';
-const DRAFT_MAX_AGE_MS = 30 * 60 * 1000;   // background.js also clears older ones
+const DRAFT_MAX_AGE_MS = 5 * 60 * 1000;   // background.js also clears older ones
 
 async function saveDraft(view) {
   await chrome.storage.session.set({ [DRAFT]: {
@@ -908,6 +908,8 @@ async function resetSettings() {
   shownSecret = null;
   q('[data-forget-sure]').checked = false;
   q('[data-forget]').disabled = true;
+  q('[data-forget-pw]').value = '';
+  error('[data-forget-error]');
 }
 
 q('[data-show-words]').addEventListener('click', async () => {
@@ -954,6 +956,14 @@ q('[data-backup-confirm]').addEventListener('change', async (e) => { if (e.targe
 
 q('[data-forget-sure]').addEventListener('change', (e) => { q('[data-forget]').disabled = !e.target.checked; });
 q('[data-forget]').addEventListener('click', async () => {
+  // the password, not just the checkbox: an unlocked wallet left open shouldn't be removable by anyone at the screen
+  const btn = q('[data-forget]');
+  btn.disabled = true;
+  const ok = await W.openVault(q('[data-forget-pw]').value, wallet.id);
+  q('[data-forget-pw]').value = '';
+  btn.disabled = !q('[data-forget-sure]').checked;
+  if (!ok) return error('[data-forget-error]', 'Wrong password.');
+  error('[data-forget-error]');
   const gone = wallet.id;
   const next = await W.removeWallet(gone);
   await removeFromSession(gone);

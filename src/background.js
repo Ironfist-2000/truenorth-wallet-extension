@@ -39,10 +39,10 @@ async function totals(addresses) {
 }
 
 // An add-a-wallet left half done (popup.js keeps its step, perhaps new recovery words, in session
-// memory) is dropped after 30 minutes even if the popup is never opened again.
+// memory) is dropped after 5 minutes even if the popup is never opened again (checked every 2).
 async function dropStaleDraft() {
   const { draft } = await chrome.storage.session.get('draft');
-  if (draft && Date.now() - (draft.at || 0) >= 30 * 60 * 1000) await chrome.storage.session.remove('draft');
+  if (draft && Date.now() - (draft.at || 0) >= 5 * 60 * 1000) await chrome.storage.session.remove('draft');
 }
 
 async function checkIncoming() {

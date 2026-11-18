@@ -12,7 +12,8 @@ analytics and no tracking. This page says what it keeps, what it sends, and to w
   storage. Without your password they can't be read, by us or anyone else. Nobody can recover them for you.
 - **While the wallet is unlocked**, the decrypted secrets are kept in the browser's memory only (not on
   disk), readable only by the extension's own pages, and cleared when it locks, auto-locks or the browser
-  closes. A wallet you are part-way through adding is kept the same way, for at most 30 minutes.
+  closes. A wallet you are part-way through adding is kept the same way, for at most 5 minutes after you
+  leave it.
 - **Public information**: wallet names, each wallet's public addresses, your address book, your settings,
   and a record of payments the extension sent (amounts, recipient addresses, fees and transaction ids),
   so pending payments can be shown and sped up.

@@ -319,6 +319,8 @@
         <h2>Remove this wallet</h2>
         <p class="muted small" data-forget-note>Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.</p>
         <label class="check"><input type="checkbox" data-forget-sure /> <span data-forget-check>I have my 12 words written down</span></label>
+        <input type="password" data-forget-pw autocomplete="current-password" placeholder="Password" aria-label="Password" />
+        <p class="error" data-forget-error hidden>Wrong password.</p>
         <button class="btn danger" type="button" data-forget disabled>Remove the wallet from this browser</button>
       </div>
       <p class="muted small center-text"><span data-version></span> · Balances from <a href="https://tnexplore.com" target="_blank" rel="noopener">tnexplore.com</a></p>

@@ -184,10 +184,10 @@ await sleep(1000);
 ok('opening the wallet clears the badge', (await worker.evaluate(() => chrome.action.getBadgeText({}))) === '');
 
 // ---- an abandoned add-a-wallet draft older than 30 minutes is ignored
-await worker.evaluate(() => chrome.storage.session.set({ draft: { view: 'create', mode: 'add', pendingWords: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', at: Date.now() - 31 * 60000 } }));
+await worker.evaluate(() => chrome.storage.session.set({ draft: { view: 'create', mode: 'add', pendingWords: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', at: Date.now() - 6 * 60000 } }));
 await p.reload();
 await p.waitForSelector('[data-view="locked"]:not([hidden]), [data-view="open"]:not([hidden]), [data-view="create"]:not([hidden])', { timeout: 30000 });
-ok('stale draft (31 min) not resumed', await p.isHidden('[data-view="create"]') && !(await worker.evaluate(() => chrome.storage.session.get('draft'))).draft);
+ok('stale draft (6 min) not resumed', await p.isHidden('[data-view="create"]') && !(await worker.evaluate(() => chrome.storage.session.get('draft'))).draft);
 
 // ---- full-screen view
 await p.fill('[data-unlock-pw]', 'feature pw 2'); await p.click('[data-unlock]');

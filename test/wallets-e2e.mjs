@@ -146,7 +146,7 @@ await p.goto(url);
 await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
 await p.click('[data-to="settings"]');
 ok('settings say which wallet', (await p.textContent('[data-settings-for]')) === 'For Savings');
-await p.check('[data-forget-sure]'); await p.click('[data-forget]');
+await p.check('[data-forget-sure]'); await p.fill('[data-forget-pw]', 'wallets pw 1'); await p.click('[data-forget]');
 await p.waitForFunction(() => document.querySelector('[data-name]').textContent === 'Daily', null, { timeout: 30000 }).catch(() => {});
 ok('removed Savings: Daily open, no password asked', (await p.textContent('[data-name]')) === 'Daily' && await p.isVisible('[data-view="open"]'));
 const left = await worker.evaluate(() => chrome.storage.local.get('wallets'));
