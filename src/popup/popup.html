@@ -152,6 +152,14 @@
 
     <!-- ======================================================== open wallet -->
     <section class="home" data-view="open" hidden>
+      <div class="card reminder" data-backup-reminder hidden>
+        <p class="strong" data-reminder-title>Back up this wallet</p>
+        <p class="muted small" data-reminder-text></p>
+        <div class="bar">
+          <button class="btn small" type="button" data-reminder-have>I have a backup</button>
+          <button class="btn small primary" type="button" data-reminder-now>Back up now</button>
+        </div>
+      </div>
       <div class="balance">
         <span class="amount"><span data-spendable>–</span> <small>NORTH</small></span>
         <span class="muted small" data-pending></span>
@@ -268,6 +276,7 @@
         </div>
         <ol class="words" data-shown-words hidden></ol>
         <div class="keybox" data-shown-key hidden></div>
+        <label class="check" data-backup-confirm-row hidden><input type="checkbox" data-backup-confirm /> I've saved this backup somewhere safe</label>
         <button class="btn small" type="button" data-save-shown hidden><svg class="ic sm"><use href="#i-save" /></svg> Save to a file</button>
       </div>
       <div class="card">

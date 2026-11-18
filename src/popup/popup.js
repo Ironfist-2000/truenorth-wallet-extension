@@ -247,7 +247,8 @@ q('[data-save]').addEventListener('click', async () => {
     const opened = await W.openWallet(pending);
     let id;
     try {
-      id = await W.addWallet(pending, pw, { name: q('[data-wallet-name]').value, address: W.firstAddress(opened), replaceAll: mode === 'reset' });
+      // words: just checked (create) or typed in (restore), so the user has them; a Core key was only pasted
+      id = await W.addWallet(pending, pw, { name: q('[data-wallet-name]').value, address: W.firstAddress(opened), replaceAll: mode === 'reset', backedUp: pending.kind === 'words' });
     } catch (e) {
       if (e.message === 'password') return error('[data-pw-error]', 'Wrong password: use the one your other wallets unlock with.');
       if (e.message === 'duplicate') return error('[data-pw-error]', 'This wallet is already here.');
@@ -318,10 +319,30 @@ async function open(id) {
   await touchSession();
   const { list } = await W.listWallets();
   q('[data-name]').textContent = list.find((w) => w.id === id)?.name || 'Wallet';
+  showReminder(list.find((w) => w.id === id));
   show('open');
   tab('history');   // Activity first, like the home screen of most wallets
   await reload();
 }
+
+// ---------------------------------------------------------------- backup reminder
+
+function showReminder(w) {
+  const box = q('[data-backup-reminder]');
+  box.hidden = !w || w.backedUp;
+  if (box.hidden) return;
+  q('[data-reminder-text]').textContent = w.kind === 'core'
+    ? 'This wallet came from TrueNorth Core, so it has no recovery words. Save its private key (Settings) or keep your Core wallet file backed up: your password can\'t bring it back.'
+    : 'Make sure you have its 12 recovery words saved or written down. Your password can\'t bring the wallet back if you forget it or lose this browser.';
+}
+
+async function markBackedUp() {
+  await W.setBackedUp(wallet.id, true);
+  q('[data-backup-reminder]').hidden = true;
+}
+
+q('[data-reminder-have]').addEventListener('click', markBackedUp);
+q('[data-reminder-now]').addEventListener('click', () => show('settings'));
 
 // ---------------------------------------------------------------- the wallet list
 
@@ -879,6 +900,7 @@ async function resetSettings() {
   q('[data-shown-key]').hidden = true;
   q('[data-shown-key]').replaceChildren();
   q('[data-save-shown]').hidden = true;
+  q('[data-backup-confirm-row]').hidden = true;
   shownSecret = null;
   q('[data-forget-sure]').checked = false;
   q('[data-forget]').disabled = true;
@@ -892,6 +914,8 @@ q('[data-show-words]').addEventListener('click', async () => {
   q('[data-show-box]').hidden = true;
   shownSecret = secret;
   q('[data-save-shown]').hidden = false;
+  q('[data-backup-confirm]').checked = false;
+  q('[data-backup-confirm-row]').hidden = false;
   if (secret.kind === 'core') {
     const opened = await W.openWallet(secret);
     const lines = W.coreBackup(opened).map((d) => Object.assign(document.createElement('pre'), { className: 'mono', textContent: d }));
@@ -908,6 +932,7 @@ let shownSecret = null;   // what Settings is showing, for "Save to a file"
 q('[data-save-shown]').addEventListener('click', async () => {
   if (!shownSecret) return;
   const name = q('[data-name]').textContent;
+  await markBackedUp();   // a saved backup file counts as backed up
   if (shownSecret.kind !== 'core') return saveWordsFile(shownSecret.secret, name);
   saveFile('truenorth-wallet-core-key.txt', [
     `${NAME}: private key of "${name}" (a TrueNorth Core wallet)`,
@@ -920,6 +945,8 @@ q('[data-save-shown]').addEventListener('click', async () => {
     'into TrueNorth Core with importdescriptors. Keep this file offline, not in email or cloud storage.',
   ]);
 });
+
+q('[data-backup-confirm]').addEventListener('change', async (e) => { if (e.target.checked) await markBackedUp(); else await W.setBackedUp(wallet.id, false); });
 
 q('[data-forget-sure]').addEventListener('change', (e) => { q('[data-forget]').disabled = !e.target.checked; });
 q('[data-forget]').addEventListener('click', async () => {

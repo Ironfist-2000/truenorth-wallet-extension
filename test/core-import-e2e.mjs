@@ -69,6 +69,7 @@ ok('the pasted key is cleared from the screen', (await p.inputValue('[data-core-
 await p.fill('[data-pw]', 'core import pw'); await p.fill('[data-pw2]', 'core import pw'); await p.click('[data-save]');
 await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 60000 });
 const stored = await worker.evaluate(() => chrome.storage.local.get(null));
+ok('Core import: backup reminder shown', await until(p, '[data-backup-reminder]', 'private key'));
 ok('vault marked as a Core wallet, key encrypted', stored.wallets?.list?.[0]?.kind === 'core' && !JSON.stringify(stored).includes('prv'));
 let spendable = '';
 for (let i = 0; i < 30 && spendable !== '3'; i++) {
@@ -99,6 +100,12 @@ await p.fill('[data-show-pw]', 'core import pw'); await p.click('[data-show-word
 await until(p, '[data-shown-key]');
 const shown = await p.$$eval('[data-shown-key] pre', (l) => l.map((x) => x.textContent));
 const coreQrh = JSON.parse(json).descriptors.filter((d) => d.desc.startsWith('qrh(')).map((d) => d.desc).sort();
+const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 10000 }), p.click('[data-save-shown]')]);
+const savedKey = await (await import('fs')).promises.readFile(await dl.path(), 'utf8');
+ok('Core key saved to a file (both descriptors)', coreQrh.every((d) => savedKey.includes(d)));
+await p.click('[data-view="settings"] [data-to="open"]');
+ok('after saving the key: reminder gone', await p.isHidden('[data-backup-reminder]'));
+await p.click('[data-to="settings"]');
 ok('shown descriptors match Core\'s exactly (with checksums)', JSON.stringify(shown.slice().sort()) === JSON.stringify(coreQrh), shown[0]?.slice(0, 20));
 
 ok('no script or CSP errors', errors.length === 0, errors[0]);

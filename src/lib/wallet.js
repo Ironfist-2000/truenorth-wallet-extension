@@ -71,10 +71,18 @@ async function load() {
 
 const save = (store) => chrome.storage.local.set({ [WALLETS]: store });
 
-// [{ id, name, kind, address }] and the active wallet's id. Nothing secret.
+// [{ id, name, kind, address, backedUp }] and the active wallet's id. Nothing secret. backedUp is
+// true once the user has shown they have the backup (words checked, restored from words, saved
+// the backup, or said so); false or missing means remind them.
 export async function listWallets() {
   const store = await load();
-  return { active: store.active, list: store.list.map(({ id, name, kind, address }) => ({ id, name, kind, address })) };
+  return { active: store.active, list: store.list.map(({ id, name, kind, address, backedUp }) => ({ id, name, kind, address, backedUp: !!backedUp })) };
+}
+
+export async function setBackedUp(id, yes = true) {
+  const store = await load();
+  const w = store.list.find((x) => x.id === id);
+  if (w && !!w.backedUp !== yes) { w.backedUp = yes; await save(store); }
 }
 
 export async function hasVault() {
@@ -108,13 +116,13 @@ export async function openVault(password, id = null) {
  * them first (a forgotten password: start again from backups). Throws Error('password') or
  * Error('duplicate').
  */
-export async function addWallet({ kind, secret }, password, { name = null, address = null, replaceAll = false } = {}) {
+export async function addWallet({ kind, secret }, password, { name = null, address = null, replaceAll = false, backedUp = false } = {}) {
   const store = replaceAll ? { v: 2, active: null, list: [] } : await load();
   if (store.list.length && (await unseal(store.list[0].vault, password)) === null) throw new Error('password');
   if (address && store.list.some((w) => w.address === address)) throw new Error('duplicate');
   const id = crypto.randomUUID();
   const n = store.list.length + 1;
-  store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, vault: await seal(secret, password) });
+  store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, backedUp, vault: await seal(secret, password) });
   store.active = id;
   await save(store);
   return id;

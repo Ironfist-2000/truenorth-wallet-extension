@@ -170,6 +170,10 @@ await p.waitForSelector('[data-view="locked"]:not([hidden])', { timeout: 15000 }
 await p.fill('[data-unlock-pw]', 'old pw 123'); await p.click('[data-unlock]');
 await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
 await until(p, '[data-address]', '', 60000);
+ok('migrated (older) wallet: asked once about its backup', await until(p, '[data-backup-reminder]', 'recovery words'));
+await p.click('[data-reminder-have]');
+await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+ok('"I have a backup": not asked again', await p.isHidden('[data-backup-reminder]'));
 ok('migrated: opens as "Wallet 1" with the same coins', (await p.textContent('[data-name]')) === 'Wallet 1' && await spendable(p, '2'));
 const migrated = await worker.evaluate(() => chrome.storage.local.get(null));
 ok('migrated: old `vault` key gone, one wallet in `wallets`', !migrated.vault && migrated.wallets.list.length === 1);

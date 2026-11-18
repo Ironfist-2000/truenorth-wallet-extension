@@ -201,3 +201,5 @@ h2.sub { margin-top: 6px; }
 body.full { width: auto; min-height: 100vh; }
 body.full .top, body.full main { max-width: 440px; margin: 0 auto; }
 body.full [data-expand] { display: none !important; }
+.reminder { gap: 8px; border-color: var(--fg); }
+.reminder .bar { margin-top: 2px; }

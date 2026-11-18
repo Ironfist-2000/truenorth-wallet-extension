@@ -84,6 +84,7 @@ await p.waitForFunction(() => (document.querySelector('[data-address]')?.textCon
 const address = await p.textContent('[data-address]');
 ok('wallet open with a post-quantum receive address', address.startsWith('bcrt1z'), address);
 ok('QR code drawn', (await p.$$('[data-qr] svg')).length === 1);
+ok('a new wallet (words checked) shows no backup reminder', await p.isHidden('[data-backup-reminder]'));
 const stored = await worker.evaluate(() => chrome.storage.local.get(null));
 ok('only the encrypted vault is on disk', JSON.stringify(stored).indexOf(words.split(' ')[0] + ' ') < 0 && !!stored.wallets?.list?.[0]?.vault?.data);
 
