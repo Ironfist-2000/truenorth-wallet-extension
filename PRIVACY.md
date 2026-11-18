@@ -1,0 +1,71 @@
+# Privacy policy: TrueNorth Wallet (Chrome extension)
+
+Last updated: 18 November 2026
+
+TrueNorth Wallet is a wallet for NORTH (TrueNorth) that runs in your browser. It has no accounts, no
+analytics and no tracking. This page says what it keeps, what it sends, and to whom.
+
+## What stays on your device
+
+- **Your wallets' secrets** (12 recovery words, or an imported TrueNorth Core wallet's private key), each
+  encrypted with your password (PBKDF2-SHA-256, 600,000 rounds, then AES-GCM) in the browser's extension
+  storage. Without your password they can't be read, by us or anyone else. Nobody can recover them for you.
+- **While the wallet is unlocked**, the decrypted secrets are kept in the browser's memory only (not on
+  disk), readable only by the extension's own pages, and cleared when it locks, auto-locks or the browser
+  closes. A wallet you are part-way through adding is kept the same way, for at most 30 minutes.
+- **Public information**: wallet names, each wallet's public addresses, your address book, your settings,
+  and a record of payments the extension sent (amounts, recipient addresses, fees and transaction ids),
+  so pending payments can be shown and sped up.
+
+Removing a wallet, or uninstalling the extension, deletes what it kept. Your NORTH stays on the
+blockchain; your recovery words or private key bring the wallet back.
+
+## What is sent, and to whom
+
+The extension talks to one server: **tnexplore.com**, the community TrueNorth explorer, run by the same
+developer. To show balances and history, find your coins and send payments, it sends that server:
+
+- your wallets' **public addresses** (when you open a wallet, and, if "Notify me when NORTH arrives" is on,
+  every 2 minutes from the background, even while the wallet is locked);
+- **signed transactions** you approve, to be passed to the TrueNorth network;
+- requests for fee rates and the status of transactions.
+
+Like any web server, tnexplore.com sees the IP address your requests come from. It does not receive your
+recovery words, private keys or password: those never leave your device, and payments are signed inside
+the extension. Addresses and transactions are public on the blockchain anyway; what the server could learn
+is that these addresses are looked up together, from your IP address.
+
+Nothing is sent to the developer, Google or anyone else. The extension loads no remote code.
+
+## Websites
+
+- **What a website can see**: that the extension is installed. It adds `window.truenorth` to web pages
+  so shops can ask for payments, and any page can check whether it is there (as with other browser
+  wallets). Websites learn nothing else: not your addresses, balances or wallets.
+- **When a website asks for a payment**, the extension opens its own window showing the site, the amount
+  and the recipient. Nothing is sent unless you click Pay. If you do, the site receives only the payment's
+  transaction id; if you don't, it is told you declined.
+
+## Downloads, notifications and clipboard
+
+- **Save to a file** writes your recovery words or private key to a file you choose to save. Keep it
+  offline; anyone who gets the file can take your NORTH.
+- **Notifications** ("Received ... NORTH") are shown by your browser; nothing about them leaves your device.
+- **Copy** puts your public address on the clipboard, only when you click it.
+
+## Permissions, and why
+
+- **storage**: to keep your encrypted wallets, settings and address book.
+- **alarms**: to auto-lock, and to check for incoming payments every 2 minutes.
+- **notifications**: to tell you when NORTH arrives (can be turned off in Settings).
+- **tnexplore.com**: to read balances and send payments, as above.
+- **Read and change data on all websites**: so that any shop's "Pay with NORTH" button can open the
+  extension. On web pages it only adds `window.truenorth` and watches for clicks on payment links; it
+  doesn't read or send anything else from the pages you visit.
+
+## Changes and contact
+
+If this policy changes, the new version will be published in the extension's repository with the date at
+the top. Questions or concerns: open an issue at https://github.com/Ironfist-2000/truenorth-wallet-extension.
+
+The extension's code is open source (MIT) and has not yet had an independent security review.

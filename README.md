@@ -90,6 +90,11 @@ node-checked set (`truenorth-cold-address`, commit `7fc0125`), both pinned by SH
 derivation on mainnet, testnet4 and regtest, Core import descriptors, commitments, addresses that must be refused,
 signature hashes, signatures and a whole transaction Core mined.
 
+## Privacy
+
+See `PRIVACY.md`: what the extension keeps, what it sends (only to tnexplore.com), what websites can see, and
+why each permission is needed.
+
 ## License
 
 MIT (see `LICENSE`). Bundled: noble/scure libraries (MIT), @paulmillr/qr (MIT or Apache-2.0), IBM Plex Mono (SIL

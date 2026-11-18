@@ -13,7 +13,7 @@ const WATCH_ALARM = 'watch';
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === LOCK_ALARM) lockNow();
-  if (alarm.name === WATCH_ALARM) checkIncoming();
+  if (alarm.name === WATCH_ALARM) { dropStaleDraft(); checkIncoming(); }
 });
 
 // Make sure storage.session stays private to the extension's own pages, whatever Chrome's default,
@@ -36,6 +36,13 @@ async function totals(addresses) {
     for (const a of Object.values((await res.json()).activity)) { balance += BigInt(a.balance); count += a.tx_count; }
   }
   return { balance, count };
+}
+
+// An add-a-wallet left half done (popup.js keeps its step, perhaps new recovery words, in session
+// memory) is dropped after 30 minutes even if the popup is never opened again.
+async function dropStaleDraft() {
+  const { draft } = await chrome.storage.session.get('draft');
+  if (draft && Date.now() - (draft.at || 0) >= 30 * 60 * 1000) await chrome.storage.session.remove('draft');
 }
 
 async function checkIncoming() {
@@ -89,6 +96,14 @@ async function openRequest(msg, sender) {
     origin: sender.origin || new URL(sender.url).origin,
     tabId: sender.tab.id, frameId: sender.frameId ?? 0,
   };
+  // a request from a frame inside another page: whose page (Chrome's tab address if it gives it, else
+  // the frame's own view of its ancestors, from bridge.js)
+  if (req.frameId !== 0) {
+    let top = null;
+    try { if (sender.tab.url) top = new URL(sender.tab.url).origin; } catch { /* no tab address */ }
+    if (!top && typeof msg.top === 'string' && /^https?:\/\/[^/\s]+$/.test(msg.top)) top = msg.top;
+    req.topOrigin = top || 'unknown';
+  }
   const all = await chrome.storage.session.get(null);
   if (Object.entries(all).some(([k, v]) => k.startsWith('req:') && v.tabId === req.tabId)) {
     reply(req, { error: { code: 4100, message: 'Another payment request from this tab is still open.' } });

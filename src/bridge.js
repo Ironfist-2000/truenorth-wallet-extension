@@ -4,8 +4,12 @@
 // "Pay with NORTH" buttons open the extension when it's installed and work as plain links when not.
 const TAG = 'truenorth-wallet';
 
+// In a frame, the top page's origin as the browser reports it (this isolated world's own view, which
+// the page's scripts can't change), so the approval window can say whose page the frame is in.
+const topOrigin = () => (window === window.top ? null : (location.ancestorOrigins?.[location.ancestorOrigins.length - 1] ?? 'unknown'));
+
 function ask(id, uri) {
-  chrome.runtime.sendMessage({ type: 'payment-request', id, uri }).catch(() => {
+  chrome.runtime.sendMessage({ type: 'payment-request', id, uri, top: topOrigin() }).catch(() => {
     answer(id, null, { code: -32603, message: 'The wallet extension could not be reached.' });
   });
 }

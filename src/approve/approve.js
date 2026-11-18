@@ -40,6 +40,14 @@ async function start() {
   q('[data-origin]').textContent = site.host;
   q('[data-avatar]').textContent = site.hostname.replace(/^www\./, '').charAt(0) || '?';
   q('[data-insecure]').hidden = site.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(site.hostname);
+  if (req.topOrigin && req.topOrigin !== req.origin) {   // e.g. an ad or widget inside another site's page
+    let host = req.topOrigin;
+    try { host = new URL(req.topOrigin).host; } catch { /* 'unknown' */ }
+    q('[data-in-frame]').textContent = host === 'unknown'
+      ? 'This request comes from a frame inside another page. Only pay if you expected it.'
+      : `This request comes from a frame inside ${host}, not from ${host} itself. Only pay if you expected it.`;
+    q('[data-in-frame]').hidden = false;
+  }
   try {
     request = parsePaymentUri(req.uri, NET);
   } catch (e) {
@@ -138,6 +146,23 @@ async function recheck() {
   else if (typed) { try { prepare(parseNorth(typed)); } catch { /* still typing */ } }
 }
 
+// Pay only works once this window has been in front for a second, and again a second after any
+// switch away: so a click aimed at the page (a double-click, say) can't land on Pay as the window
+// opens over it.
+let armed = false, armTimer = null;
+function updatePay() { q('[data-pay]').disabled = !(plan && armed); }
+function arm() {
+  clearTimeout(armTimer);
+  armed = false;
+  updatePay();
+  armTimer = setTimeout(() => { armed = true; updatePay(); }, 1000);
+}
+function disarm() { clearTimeout(armTimer); armed = false; updatePay(); }
+window.addEventListener('focus', arm);
+window.addEventListener('blur', disarm);
+document.addEventListener('visibilitychange', () => (document.hidden ? disarm() : arm()));
+arm();
+
 function prepare(amount) {
   plan = null;
   q('[data-pay]').disabled = true;
@@ -155,8 +180,9 @@ function prepare(amount) {
   q('[data-totals]').hidden = false;
   q('[data-r-amount]').textContent = `${fmt(sent)} NORTH`;
   q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH`;
+  q('[data-fee-warn]').hidden = !W.isLargeFee(plan.fee, sent);
   q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
-  q('[data-pay]').disabled = false;
+  updatePay();
 }
 
 q('[data-amount]').addEventListener('input', () => {
@@ -174,7 +200,7 @@ q('[data-amount]').addEventListener('input', () => {
 });
 
 q('[data-pay]').addEventListener('click', async () => {
-  if (!plan) return;
+  if (!plan || !armed) return;
   const btn = q('[data-pay]');
   btn.disabled = true;
   q('[data-reject]').disabled = true;
@@ -198,7 +224,7 @@ q('[data-pay]').addEventListener('click', async () => {
       plan = null;   // recheck() refreshes the coins and prepares the payment again
       setTimeout(recheck, 5000);
     } else {
-      btn.disabled = false;
+      updatePay();   // after a failed send, Pay comes back only if still armed
     }
   }
 });

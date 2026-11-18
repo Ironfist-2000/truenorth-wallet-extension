@@ -216,6 +216,7 @@
             <dt>Network fee</dt><dd data-r-fee></dd>
             <dt>Total</dt><dd class="strong" data-r-total></dd>
           </dl>
+          <p class="warn" data-r-fee-warn hidden>This network fee is unusually large for the amount. Go back and pick a lower fee unless you meant it.</p>
           <p class="warn" data-r-new hidden>First payment to this address. Check it carefully: compare more than the first and last few characters.</p>
           <p class="error" data-confirm-error hidden></p>
           <div class="bar">
@@ -258,6 +259,7 @@
         <h2>Speed it up</h2>
         <p class="muted small">Sends the same payment again with a higher fee, so a miner takes it sooner. Only one of the two can confirm; the payment still arrives once.</p>
         <dl class="rows"><dt>New fee</dt><dd data-bump-fee></dd><dt>Fee rate</dt><dd data-bump-rate></dd></dl>
+        <p class="warn" data-bump-warn hidden>This fee is unusually large for the amount sent. Only speed it up if you're sure.</p>
         <p class="error" data-bump-error hidden></p>
         <button class="btn primary" type="button" data-bump>Speed up</button>
       </div>

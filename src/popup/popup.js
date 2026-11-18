@@ -59,10 +59,11 @@ async function back() {
 // closes; cleared on finishing, cancelling or locking) and picked up when the popup opens again.
 // Passwords are never kept.
 const DRAFT = 'draft';
+const DRAFT_MAX_AGE_MS = 30 * 60 * 1000;   // background.js also clears older ones
 
 async function saveDraft(view) {
   await chrome.storage.session.set({ [DRAFT]: {
-    view, mode, pendingWords, pending, checkAt,
+    view, mode, pendingWords, pending, checkAt, at: Date.now(),
     restoreText: q('[data-restore-words]').value, walletName: q('[data-wallet-name]').value,
   } });
 }
@@ -74,7 +75,8 @@ async function clearDraft() {
 // Back to the step a draft was saved at; false if there's none for this state.
 async function resumeDraft() {
   const { [DRAFT]: d } = await chrome.storage.session.get(DRAFT);
-  const fits = d && (wallet ? d.mode === 'add' : (await W.hasVault()) ? d.mode === 'reset' : d.mode === 'first');
+  const fresh = d && Date.now() - (d.at || 0) < DRAFT_MAX_AGE_MS;   // an abandoned add expires
+  const fits = fresh && (wallet ? d.mode === 'add' : (await W.hasVault()) ? d.mode === 'reset' : d.mode === 'first');
   if (!fits) { await clearDraft(); return false; }
   ({ mode, pendingWords, pending } = d);
   checkAt = d.checkAt || [];
@@ -487,7 +489,7 @@ async function loadRates() {
 function chosenRate() {
   if (feeChoice !== 'custom') return rates[feeChoice];
   const v = q('[data-fee-custom]').value.trim();
-  if (!/^\d{1,6}$/.test(v) || BigInt(v) < rates.slow) throw new Error(`Enter a whole number of miettes per vbyte, at least ${rates.slow}.`);
+  if (!/^\d{1,6}$/.test(v) || BigInt(v) < rates.slow || BigInt(v) > W.MAX_FEE_RATE) throw new Error(`Enter a whole number of miettes per vbyte, from ${rates.slow} to ${W.MAX_FEE_RATE}.`);
   return BigInt(v);
 }
 
@@ -581,6 +583,7 @@ q('[data-review]').addEventListener('click', async () => {
   q('[data-r-to]').textContent = to;
   q('[data-r-amount]').textContent = `${fmt(sent)} NORTH`;
   q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH (${planRate} per vbyte)`;
+  q('[data-r-fee-warn]').hidden = !W.isLargeFee(plan.fee, sent);
   q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
   // a first payment to an address is where a typo or a look-alike address costs the most
   await loadContacts();
@@ -795,6 +798,7 @@ async function prepareBumpView() {
     return error('[data-bump-error]', e.message === 'funds' ? 'The change in this payment is too small to pay a higher fee.' : e.message === 'keys' ? 'Refreshing the wallet first: try again in a moment.' : String(e.message || e));
   }
   q('[data-bump-fee]').textContent = `${fmt(bumpPlan.fee)} NORTH (was ${fmt(BigInt(shown.fee))})`;
+  q('[data-bump-warn]').hidden = !W.isLargeFee(bumpPlan.fee, BigInt(shown.amount));
   q('[data-bump-rate]').textContent = `${bumpRate} per vbyte (was ${shown.rate})`;
   q('[data-bump]').disabled = false;
 }

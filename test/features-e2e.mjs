@@ -65,11 +65,19 @@ ok('first payment to this address: warned', await p.isVisible('[data-r-new]'));
 await p.click('[data-cancel]');
 await p.click('[data-fee="custom"]'); await p.fill('[data-fee-custom]', '0');
 await p.click('[data-review]');
-ok('custom rate below the minimum refused', await until(p, '[data-send-error]', 'at least'));
+ok('custom rate below the minimum refused', await until(p, '[data-send-error]', 'from '));
 await p.fill('[data-fee-custom]', '7'); await p.click('[data-review]');
 await p.waitForSelector('[data-review-box]:not([hidden])', { timeout: 20000 });
 ok('Custom 7: review shows 7 per vbyte', (await p.textContent('[data-r-fee]')).includes('(7 per vbyte)'));
+ok('normal fee: no large-fee warning', await p.isHidden('[data-r-fee-warn]'));
 await p.click('[data-cancel]');
+await p.fill('[data-fee-custom]', '101'); await p.click('[data-review]');
+ok('custom rate above the cap (100) refused', await until(p, '[data-send-error]', 'to 100'));
+await p.fill('[data-fee-custom]', '100'); await p.fill('[data-amount]', '0.0001'); await p.click('[data-review]');
+await p.waitForSelector('[data-review-box]:not([hidden])', { timeout: 20000 });
+ok('large fee for the amount: warned', await p.isVisible('[data-r-fee-warn]'));
+await p.click('[data-cancel]');
+await p.fill('[data-amount]', '1');
 await p.click('[data-fee="slow"]'); await p.click('[data-review]');   // slow, so Speed up has room
 await p.waitForSelector('[data-review-box]:not([hidden])', { timeout: 20000 });
 await p.click('[data-confirm]');
@@ -174,6 +182,12 @@ ok('incoming payment while locked: badge shows 1', badge === '1', badge);
 await p.reload();
 await sleep(1000);
 ok('opening the wallet clears the badge', (await worker.evaluate(() => chrome.action.getBadgeText({}))) === '');
+
+// ---- an abandoned add-a-wallet draft older than 30 minutes is ignored
+await worker.evaluate(() => chrome.storage.session.set({ draft: { view: 'create', mode: 'add', pendingWords: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', at: Date.now() - 31 * 60000 } }));
+await p.reload();
+await p.waitForSelector('[data-view="locked"]:not([hidden]), [data-view="open"]:not([hidden]), [data-view="create"]:not([hidden])', { timeout: 30000 });
+ok('stale draft (31 min) not resumed', await p.isHidden('[data-view="create"]') && !(await worker.evaluate(() => chrome.storage.session.get('draft'))).draft);
 
 // ---- full-screen view
 await p.fill('[data-unlock-pw]', 'feature pw 2'); await p.click('[data-unlock]');

@@ -380,11 +380,22 @@ export async function feeRate() {
   return (await fees()).normal;
 }
 
-// Fee rates in miettes per vbyte: slow (the relay minimum), normal (~6 blocks), fast (~2 blocks).
+// The highest fee rate the wallet uses or accepts, in miettes per vbyte. TrueNorth's rates are a few
+// miettes; the cap keeps a wrong or compromised explorer from talking the wallet into a huge fee
+// (Speed up picks its rate from the explorer's "fast" without the user typing a number).
+export const MAX_FEE_RATE = 100n;
+// A fee worth a second look: over 0.001 NORTH, or over a tenth of the amount sent.
+export const isLargeFee = (fee, amount) => fee > 100_000n || fee * 10n > amount;
+
+const clampRate = (v, floor = 1n) => { const r = BigInt(v); return r < floor ? floor : r > MAX_FEE_RATE ? MAX_FEE_RATE : r; };
+
+// Fee rates in miettes per vbyte: slow (the relay minimum), normal (~6 blocks), fast (~2 blocks),
+// each kept within 1..MAX_FEE_RATE whatever the explorer says.
 export async function fees() {
   try {
     const f = await api('fees');
-    return { slow: BigInt(f.minimum), normal: BigInt(f.normal), fast: BigInt(f.fast) };
+    const slow = clampRate(f.minimum);
+    return { slow, normal: clampRate(f.normal, slow), fast: clampRate(f.fast, slow) };
   } catch {
     return { slow: 1n, normal: 2n, fast: 2n };
   }

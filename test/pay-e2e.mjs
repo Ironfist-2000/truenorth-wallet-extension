@@ -27,6 +27,7 @@ const shopHtml = `<!doctype html><meta charset="utf-8"><title>Test shop</title>
 <button id="any">Tip</button>
 <button id="bad">Bad</button>
 <a id="link" href="https://tncoin.xyz/wallet/#truenorth:${SHOP}?amount=0.25&label=Link%20Shop">Pay with NORTH</a>
+<iframe id="ad" src="http://localhost:4400/frame.html" width="300" height="60"></iframe>
 <script>
   const done = (r) => { document.body.dataset.result = r.txid; };
   const fail = (e) => { document.body.dataset.error = String(e.code); };
@@ -45,6 +46,8 @@ const ctx = await chromium.launchPersistentContext(profile, {
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
 await ctx.route('http://127.0.0.1:4400/shop.html', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: shopHtml }));
+// a frame from another site (localhost vs 127.0.0.1) inside the shop, like an ad or widget
+await ctx.route('http://localhost:4400/frame.html', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><a id="fb" href="truenorth:${SHOP}?amount=0.01&label=Ad">Pay</a>` }));
 let [worker] = ctx.serviceWorkers(); worker ??= await ctx.waitForEvent('serviceworker');
 const extUrl = `chrome-extension://${new URL(worker.url()).host}`;
 const errors = [];
@@ -97,6 +100,12 @@ ok('approval shows what is asked', (await ap.textContent('[data-asks]')) === 'Te
 ok('approval shows the address', (await ap.textContent('[data-address]')) === SHOP);
 for (let i = 0; i < 30 && !(await ap.isEnabled('[data-pay]')); i++) await sleep(1000);
 if (process.env.SHOTS) await ap.screenshot({ path: `${process.env.SHOTS}/ext-approve.png` });   // optional, for review
+await ap.evaluate(() => window.dispatchEvent(new Event('blur')));
+ok('Pay disarmed when the window loses focus', await ap.isDisabled('[data-pay]'));
+await ap.evaluate(() => window.dispatchEvent(new Event('focus')));
+const disabledRightAfter = await ap.isDisabled('[data-pay]');
+await sleep(1300);
+ok('Pay re-armed only a second after focus returns', disabledRightAfter && await ap.isEnabled('[data-pay]'));
 ok('fee and total shown, Pay enabled', (await ap.textContent('[data-r-amount]')) === '0.5 NORTH' && (await ap.isEnabled('[data-pay]')));
 await ap.click('[data-pay]');
 let r = await resultOf();
@@ -131,6 +140,15 @@ ok('link: approval opened with its request', await until(ap, '[data-asks]', 'Lin
 ok('link: the page did not navigate away', shop.url() === 'http://127.0.0.1:4400/shop.html', shop.url());
 await ap.click('[data-reject]');
 await sleep(500);
+
+// ---- a request from a frame of another site is labelled as such
+{
+  const [fap] = await Promise.all([ctx.waitForEvent('page', { timeout: 15000 }), shop.frameLocator('#ad').locator('#fb').click()]);
+  watch(fap); await fap.waitForLoadState();
+  ok('frame request: says it comes from a frame inside the shop', await until(fap, '[data-in-frame]', 'frame inside 127.0.0.1:4400'));
+  await fap.click('[data-reject]');
+  await sleep(500);
+}
 
 // ---- no amount: the user types it
 ap = await approval('#any');
