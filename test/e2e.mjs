@@ -107,8 +107,19 @@ ok('too much refused', await until(p, '[data-send-error]', 'Not enough'));
 await p.fill('[data-amount]', '1.25'); await p.click('[data-review]');
 await p.waitForSelector('[data-review-box]:not([hidden])');
 ok('review shows 1.25 NORTH', (await p.textContent('[data-r-amount]')) === '1.25 NORTH');
+const sentFee = Number((await p.textContent('[data-r-fee]')).split(' ')[0]);   // read while the review is shown
 await p.click('[data-confirm]');
 await p.waitForSelector('[data-sent]:not([hidden])', { timeout: 30000 });
+// before the block: the balance is what's left (5 - 1.25 - fee, the change counted), and the payment shows as sent
+await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+await p.waitForFunction(() => /Sent/.test(document.querySelector('[data-pending]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+const leftNow = Number((await p.textContent('[data-spendable]')).trim()), pendNow = await p.textContent('[data-pending]');
+ok('pending: balance is what remains, not 0', Math.abs(leftNow - (5 - 1.25 - sentFee)) < 1e-8, `${leftNow} / ${pendNow}`);
+ok('pending: says "Sent 1.25 NORTH, confirming", not the whole coin on its way out', pendNow.includes('Sent 1.25 NORTH, confirming') && !/way out|another wallet/.test(pendNow), pendNow);
+// the change can't be spent until the block: sending it says why
+await p.click('[data-tab="send"]');
+await p.fill('[data-to-address]', shop); await p.fill('[data-amount]', '2'); await p.click('[data-review]');
+ok('spending unconfirmed change: says it is confirming', await until(p, '[data-send-error]', 'spendable once it confirms'));
 mine();
 ok('the shop received exactly 1.25', cli('getreceivedbyaddress', shop) === '1.25000000', cli('getreceivedbyaddress', shop));
 
@@ -123,10 +134,10 @@ ok('transactions list the payment in and out', rows.some((r) => r.includes('Rece
 const all = cli('getnewaddress', '', 'bech32m');
 await p.click('[data-tab="send"]');   // reopening Send after a payment starts a fresh form
 ok('Send starts fresh after a payment', await p.isVisible('[data-send-form]') && await p.isHidden('[data-sent]'));
-// wait for the change from the first payment to settle (spendable no longer 5, nothing on its way out)
+// wait for the first payment to confirm (no longer "confirming"), so its change is spendable
 for (let i = 0; i < 40; i++) {
   const sp = (await p.textContent('[data-spendable]')).trim(), pend = await p.textContent('[data-pending]');
-  if (sp !== '5' && sp !== '–' && !pend.includes('on its way out')) break;
+  if (sp !== '–' && !pend.includes('confirming')) break;
   await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 }); await sleep(1500);
 }
 await p.click('[data-tab="send"]');

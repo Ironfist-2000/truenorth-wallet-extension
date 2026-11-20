@@ -12,6 +12,8 @@ const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
 const key = `req:${location.hash.slice(1)}`;
 const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
+// the balance as the popup shows it; change from a payment still confirming is spendable once it confirms
+const haveText = () => `${fmt(state.balance.spendable + state.balance.change)} NORTH${state.balance.change > 0n ? ` (${fmt(state.balance.change)} confirming)` : ''}`;
 
 let req = null, request = null, wallet = null, state = null, plan = null, rate = null;
 
@@ -127,7 +129,7 @@ async function open(id) {
   if (mine !== opening) return;
   [state, rate] = fresh;
   q('[data-loading]').hidden = true;
-  q('[data-r-have]').textContent = `${fmt(state.balance.spendable)} NORTH`;
+  q('[data-r-have]').textContent = haveText();
   if (request.amount !== null) prepare(request.amount);
   else q('[data-amount]').focus();
   // NORTH received moments ago may not be indexed yet: while Pay can't go ahead, look again
@@ -141,7 +143,7 @@ async function recheck() {
   } catch {
     return;
   }
-  q('[data-r-have]').textContent = `${fmt(state.balance.spendable)} NORTH`;
+  q('[data-r-have]').textContent = haveText();
   const typed = q('[data-amount]').value.trim();
   if (request.amount !== null) prepare(request.amount);
   else if (typed) { try { prepare(parseNorth(typed)); } catch { /* still typing */ } }

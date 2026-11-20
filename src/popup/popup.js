@@ -19,6 +19,10 @@ const loadServer = async () => {
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
 const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
+// when part of the balance is change from a payment that hasn't confirmed yet
+const notEnough = () => (state?.balance.change > 0n
+  ? `Not enough NORTH yet: ${fmt(state.balance.change)} of your balance is change from your last payment, spendable once it confirms (about 2 minutes).`
+  : NOT_ENOUGH);
 
 let wallet = null;        // { id, kind, secret, master, keys } while open
 let state = null;         // the last refresh
@@ -263,7 +267,11 @@ q('[data-save]').addEventListener('click', async () => {
       id = await W.addWallet(pending, pw, { name: q('[data-wallet-name]').value, address: W.firstAddress(opened), replaceAll: mode === 'reset', backedUp: pending.kind === 'words' });
     } catch (e) {
       if (e.message === 'password') return error('[data-pw-error]', 'Wrong password: use the one your other wallets unlock with.');
-      if (e.message === 'duplicate') return error('[data-pw-error]', 'This wallet is already here.');
+      if (e.message === 'duplicate') {
+        // nothing left to add: don't bring this step back if the popup is closed and reopened
+        await clearDraft();
+        return error('[data-pw-error]', 'This wallet is already here.');
+      }
       throw e;
     }
     if (mode === 'add') await addToSession(id, pending);
@@ -435,10 +443,13 @@ async function reloadOnce() {
     return;
   }
   const b = state.balance;
-  q('[data-spendable]').textContent = fmt(b.spendable);
+  q('[data-spendable]').textContent = fmt(b.spendable + b.change);   // what's left after your own payments
   const parts = [];
+  if (b.sent > 0n) parts.push(`Sent ${fmt(b.sent)} NORTH, confirming (about 2 minutes)`);
   if (b.maturing > 0n) parts.push(`${fmt(b.maturing)} maturing (mined coins need 100 blocks)`);
-  if (b.sending > 0n) parts.push(`${fmt(b.sending)} on its way out`);
+  // coins spent by a payment this extension didn't make (the same words in another wallet): only the coins
+  // are known here, not how much of them comes back, so they're left out of the balance until it confirms
+  if (b.sending > 0n) parts.push(`A payment from another wallet with the same private key is confirming (${fmt(b.sending)} NORTH in coins)`);
   q('[data-pending]').textContent = parts.join(' · ');
   q('[data-indexing]').hidden = !state.indexing;
   q('[data-head-address]').textContent = `${state.receive.slice(0, 8)}…${state.receive.slice(-4)}`;
@@ -568,7 +579,7 @@ q('[data-max]').addEventListener('click', async () => {
     q('[data-amount]').value = fmt(p.tx.outputs[0].amount);
     sendAll = true;
   } catch (e) {
-    error('[data-send-error]', /enough|funds/i.test(String(e.message)) ? NOT_ENOUGH : String(e.message || e));
+    error('[data-send-error]', /enough|funds/i.test(String(e.message)) ? notEnough() : String(e.message || e));
   }
 });
 q('[data-amount]').addEventListener('input', () => { sendAll = false; });
@@ -586,7 +597,7 @@ q('[data-review]').addEventListener('click', async () => {
     plan = W.preparePayment(state, to, amount, planRate);
   } catch (e) {
     const msg = String(e.message || e);
-    return error('[data-send-error]', /enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
+    return error('[data-send-error]', /enough|funds/i.test(msg) ? notEnough() : msg);
   }
   const sent = plan.tx.outputs[0].amount;
   if (sendAll) q('[data-amount]').value = fmt(sent);

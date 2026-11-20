@@ -326,23 +326,41 @@ async function discover(wallet) {
 }
 
 // Balances (miettes), the receive address, spendable coins and the used addresses.
+// Balances (miettes): spendable (confirmed coins), maturing (mined, not yet 100 blocks), change (coming back
+// from this wallet's own payments that haven't confirmed yet: part of the balance, spendable once they do),
+// sent (those payments' amounts, shown as confirming) and sending (coins spent by something this wallet
+// didn't record, e.g. the same words in another wallet).
 export async function refresh(wallet) {
   const found = await discover(wallet);
   const spent = await recentlySpent();
   const coins = [];
-  const balance = { spendable: 0n, maturing: 0n, sending: 0n };
+  const balance = { spendable: 0n, maturing: 0n, sending: 0n, change: 0n, sent: 0n };
+  const outgoingCoins = [];   // coins the explorer still shows, spent by a pending payment
   for (let i = 0; i < found.used.length; i += 100) {
     const r = await api(`utxos?addresses=${found.used.slice(i, i + 100).join(',')}`);
     for (const [address, list] of Object.entries(r.utxos)) {
       for (const u of list) {
         const amount = BigInt(u.amount);
-        if (u.spent_in_mempool_by || spent.has(`${u.txid}:${u.vout}`)) balance.sending += amount;
+        if (u.spent_in_mempool_by || spent.has(`${u.txid}:${u.vout}`)) { balance.sending += amount; outgoingCoins.push(`${u.txid}:${u.vout}`); }
         else if (!u.spendable) balance.maturing += amount;
         else {
           balance.spendable += amount;
           coins.push({ txid: u.txid, vout: u.vout, amount, script: scriptFromAddress(address, NET), key: wallet.keys.get(address) });
         }
       }
+    }
+  }
+  // This wallet's own pending payments: while the explorer still shows a payment's coins (spent, not yet in a
+  // block), count its change as balance and its amount as sent, instead of the coins as "on their way out".
+  // Once it confirms, the coins are gone from the explorer and the change is an ordinary coin: no double count.
+  if (wallet.id) {
+    const ours = new Set([...wallet.keys.keys()].map((a) => bytesToHex(scriptFromAddress(a, NET))));
+    const out = new Set(outgoingCoins);
+    for (const r of await outgoing(wallet.id)) {
+      if (r.status !== 'pending' || !r.inputs.some((i) => out.has(`${i.txid}:${i.vout}`))) continue;
+      for (const i of r.inputs) { if (out.delete(`${i.txid}:${i.vout}`)) balance.sending -= BigInt(i.amount); }
+      balance.sent += BigInt(r.amount);
+      for (const o of r.outputs.slice(1)) if (ours.has(o.script)) balance.change += BigInt(o.amount);
     }
   }
   const { wholeAddresses } = await getSettings();   // coin selection's choice, for preparePayment
