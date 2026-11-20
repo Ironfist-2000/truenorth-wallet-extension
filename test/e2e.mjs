@@ -116,12 +116,22 @@ await p.waitForFunction(() => /Sent/.test(document.querySelector('[data-pending]
 const leftNow = Number((await p.textContent('[data-spendable]')).trim()), pendNow = await p.textContent('[data-pending]');
 ok('pending: balance is what remains, not 0', Math.abs(leftNow - (5 - 1.25 - sentFee)) < 1e-8, `${leftNow} / ${pendNow}`);
 ok('pending: says "Sent 1.25 NORTH, confirming", not the whole coin on its way out', pendNow.includes('Sent 1.25 NORTH, confirming') && !/way out|another wallet/.test(pendNow), pendNow);
-// the change can't be spent until the block: sending it says why
+// the change is spendable at once, as in TrueNorth Core: pay 0.5 more from it, before any block
 await p.click('[data-tab="send"]');
-await p.fill('[data-to-address]', shop); await p.fill('[data-amount]', '2'); await p.click('[data-review]');
-ok('spending unconfirmed change: says it is confirming', await until(p, '[data-send-error]', 'spendable once it confirms'));
+await p.fill('[data-to-address]', shop); await p.fill('[data-amount]', '0.5'); await p.click('[data-review]');
+await p.waitForSelector('[data-review-box]:not([hidden])', { timeout: 20000 });
+await p.click('[data-confirm]');
+ok('a payment from the unconfirmed change is sent', await p.waitForSelector('[data-sent]:not([hidden])', { timeout: 30000 }).then(() => true, () => false));
+ok('both payments wait in the mempool, the second spending the first one\'s change', JSON.parse(cli('getrawmempool')).length === 2);
+// speeding up the first would replace it and cancel the second: refused, with the reason
+await p.click('[data-tab="history"]');
+await until(p, '[data-history] li.pending', 'Pending', 30000);
+const firstRow = (await p.$$('[data-history] li.pending')).at(-1);   // newest first: the 1.25 payment is last
+await firstRow.click();
+ok('Speed up refused for a payment whose change is already spent', await until(p, '[data-bump-error]', 'already spends this one'));
+await p.click('[data-view="tx"] [data-to="open"]').catch(() => {});
 mine();
-ok('the shop received exactly 1.25', cli('getreceivedbyaddress', shop) === '1.25000000', cli('getreceivedbyaddress', shop));
+ok('the shop received 1.25 + 0.5', cli('getreceivedbyaddress', shop) === '1.75000000', cli('getreceivedbyaddress', shop));
 
 // ---- transactions
 // open the tab once, as a person would; the list settles within about 40 seconds of the block

@@ -19,10 +19,6 @@ const loadServer = async () => {
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
 const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
-// when part of the balance is change from a payment that hasn't confirmed yet
-const notEnough = () => (state?.balance.change > 0n
-  ? `Not enough NORTH yet: ${fmt(state.balance.change)} of your balance is change from your last payment, spendable once it confirms (about 2 minutes).`
-  : NOT_ENOUGH);
 
 let wallet = null;        // { id, kind, secret, master, keys } while open
 let state = null;         // the last refresh
@@ -443,7 +439,7 @@ async function reloadOnce() {
     return;
   }
   const b = state.balance;
-  q('[data-spendable]').textContent = fmt(b.spendable + b.change);   // what's left after your own payments
+  q('[data-spendable]').textContent = fmt(b.spendable);   // includes change from your own payments, spendable at once
   const parts = [];
   if (b.sent > 0n) parts.push(`Sent ${fmt(b.sent)} NORTH, confirming (about 2 minutes)`);
   if (b.maturing > 0n) parts.push(`${fmt(b.maturing)} maturing (mined coins need 100 blocks)`);
@@ -579,7 +575,7 @@ q('[data-max]').addEventListener('click', async () => {
     q('[data-amount]').value = fmt(p.tx.outputs[0].amount);
     sendAll = true;
   } catch (e) {
-    error('[data-send-error]', /enough|funds/i.test(String(e.message)) ? notEnough() : String(e.message || e));
+    error('[data-send-error]', /enough|funds/i.test(String(e.message)) ? NOT_ENOUGH : String(e.message || e));
   }
 });
 q('[data-amount]').addEventListener('input', () => { sendAll = false; });
@@ -597,7 +593,7 @@ q('[data-review]').addEventListener('click', async () => {
     plan = W.preparePayment(state, to, amount, planRate);
   } catch (e) {
     const msg = String(e.message || e);
-    return error('[data-send-error]', /enough|funds/i.test(msg) ? notEnough() : msg);
+    return error('[data-send-error]', /enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
   }
   const sent = plan.tx.outputs[0].amount;
   if (sendAll) q('[data-amount]').value = fmt(sent);
@@ -809,6 +805,12 @@ async function showTx({ pending, confirmed, rec }) {
 
 async function prepareBumpView() {
   q('[data-bump]').disabled = true;
+  // speeding a payment up replaces it, which would cancel a later payment that spends its change
+  const later = (await W.outgoing(wallet.id)).find((r) => r.status === 'pending' && r.inputs.some((i) => i.txid === shown.txid));
+  if (later) {
+    q('[data-bump-fee]').textContent = q('[data-bump-rate]').textContent = '–';
+    return error('[data-bump-error]', `A later payment (${fmt(BigInt(later.amount))} NORTH) already spends this one's change, so it can't be replaced. Speed up that one instead: miners then take both.`);
+  }
   try {
     if (!rates) await loadRates();
     const old = BigInt(shown.rate);

@@ -326,15 +326,15 @@ async function discover(wallet) {
 }
 
 // Balances (miettes), the receive address, spendable coins and the used addresses.
-// Balances (miettes): spendable (confirmed coins), maturing (mined, not yet 100 blocks), change (coming back
-// from this wallet's own payments that haven't confirmed yet: part of the balance, spendable once they do),
-// sent (those payments' amounts, shown as confirming) and sending (coins spent by something this wallet
-// didn't record, e.g. the same words in another wallet).
+// Balances (miettes): spendable (confirmed coins, plus change from this wallet's own payments still waiting for
+// a block: spendable at once, as in TrueNorth Core), maturing (mined, not yet 100 blocks), sent (those
+// payments' amounts, shown as confirming) and sending (coins spent by a payment this wallet didn't make, e.g.
+// another wallet with the same private key).
 export async function refresh(wallet) {
   const found = await discover(wallet);
   const spent = await recentlySpent();
   const coins = [];
-  const balance = { spendable: 0n, maturing: 0n, sending: 0n, change: 0n, sent: 0n };
+  const balance = { spendable: 0n, maturing: 0n, sending: 0n, sent: 0n };
   const outgoingCoins = [];   // coins the explorer still shows, spent by a pending payment
   for (let i = 0; i < found.used.length; i += 100) {
     const r = await api(`utxos?addresses=${found.used.slice(i, i + 100).join(',')}`);
@@ -350,17 +350,31 @@ export async function refresh(wallet) {
       }
     }
   }
-  // This wallet's own pending payments: while the explorer still shows a payment's coins (spent, not yet in a
-  // block), count its change as balance and its amount as sent, instead of the coins as "on their way out".
-  // Once it confirms, the coins are gone from the explorer and the change is an ordinary coin: no double count.
+  // This wallet's own payments still waiting for a block (the explorer shows only confirmed coins). A payment
+  // is still waiting while the explorer shows its coins as spent, or while its coins are the change of an
+  // earlier waiting payment (a chain). Its amount counts as sent, not its coins as "on their way out", and its
+  // change becomes a spendable coin, built from the record of the payment. Oldest first, so a chain follows
+  // itself. Once a payment confirms its coins disappear from the explorer and its change is an ordinary coin
+  // there: nothing is counted twice.
   if (wallet.id) {
-    const ours = new Set([...wallet.keys.keys()].map((a) => bytesToHex(scriptFromAddress(a, NET))));
+    const keyByScript = new Map([...wallet.keys.values()].map((k) => [bytesToHex(scriptFromAddress(k.address, NET)), k]));
     const out = new Set(outgoingCoins);
-    for (const r of await outgoing(wallet.id)) {
-      if (r.status !== 'pending' || !r.inputs.some((i) => out.has(`${i.txid}:${i.vout}`))) continue;
-      for (const i of r.inputs) { if (out.delete(`${i.txid}:${i.vout}`)) balance.sending -= BigInt(i.amount); }
+    const own = new Map();   // 'txid:vout' -> change coin of a waiting payment
+    for (const r of (await outgoing(wallet.id)).slice().reverse()) {
+      if (r.status !== 'pending') continue;
+      const ins = r.inputs.map((i) => `${i.txid}:${i.vout}`);
+      if (!ins.some((c) => out.has(c) || own.has(c))) continue;   // confirmed (or dropped by the network)
+      r.inputs.forEach((i, k) => { if (out.delete(ins[k])) balance.sending -= BigInt(i.amount); own.delete(ins[k]); });
       balance.sent += BigInt(r.amount);
-      for (const o of r.outputs.slice(1)) if (ours.has(o.script)) balance.change += BigInt(o.amount);
+      r.outputs.forEach((o, vout) => {
+        const key = vout > 0 && keyByScript.get(o.script);
+        if (key) own.set(`${r.txid}:${vout}`, { txid: r.txid, vout, amount: BigInt(o.amount), script: hexToBytes(o.script), key, unconfirmed: true });
+      });
+    }
+    for (const [c, coin] of own) {
+      if (spent.has(c)) continue;   // just spent by a payment not yet in the records
+      balance.spendable += coin.amount;
+      coins.push(coin);
     }
   }
   const { wholeAddresses } = await getSettings();   // coin selection's choice, for preparePayment

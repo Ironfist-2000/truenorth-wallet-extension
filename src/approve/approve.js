@@ -12,8 +12,7 @@ const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
 const key = `req:${location.hash.slice(1)}`;
 const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
-// the balance as the popup shows it; change from a payment still confirming is spendable once it confirms
-const haveText = () => `${fmt(state.balance.spendable + state.balance.change)} NORTH${state.balance.change > 0n ? ` (${fmt(state.balance.change)} confirming)` : ''}`;
+const haveText = () => `${fmt(state.balance.spendable)} NORTH`;
 
 let req = null, request = null, wallet = null, state = null, plan = null, rate = null;
 
