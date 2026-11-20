@@ -5,7 +5,8 @@ import { formatNorth, parseNorth } from '../lib/northtx.js';
 import { parsePaymentUri } from '../lib/payuri.js';
 import * as W from '../lib/wallet.js';
 import { startSession, sessionSecrets, touchSession } from '../session.js';
-import { NAME, REGTEST, NET, EXPLORER } from '../config.js';
+import { NAME, REGTEST, NET } from '../config.js';
+import { serverUrl } from '../lib/server.js';
 
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
@@ -214,7 +215,7 @@ q('[data-pay]').addEventListener('click', async () => {
     step('done');
     q('[data-reject]').hidden = true;
     const link = q('[data-tx-link]');
-    link.href = `${EXPLORER}/tx/${txid}`;
+    link.href = `${await serverUrl()}/tx/${txid}`;
     link.textContent = `${txid.slice(0, 16)}…`;
     await finish({ result: { txid } }, 2500);
   } catch (e) {

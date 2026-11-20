@@ -148,6 +148,20 @@ ok('auto-lock set to 5 minutes (saved, and the timer follows)', (await worker.ev
 await p.uncheck('[data-notify]'); await sleep(300);
 ok('notifications can be turned off', (await worker.evaluate(() => chrome.storage.local.get('settings'))).settings.notify === false);
 await p.check('[data-notify]'); await sleep(300);
+// server: plain http elsewhere refused; another server (localhost, same explorer) used for balances and links
+ok('About: says it is independent', (await p.textContent('[data-view="settings"]')).includes('not made by the TrueNorth Core developers'));
+await p.fill('[data-server]', 'http://example.com'); await p.click('[data-server-save]');
+ok('server: plain http to another computer refused', await until(p, '[data-server-error]', 'https://'));
+await p.fill('[data-server]', 'http://localhost:3399/some/path'); await p.click('[data-server-save]');
+ok('server: localhost:3399 accepted and saved as an origin', await until(p, '[data-server-done]', 'localhost:3399', 20000)
+  && (await worker.evaluate(() => chrome.storage.local.get('settings'))).settings.server === 'http://localhost:3399');
+ok('server: footer shows it', (await p.textContent('[data-server-foot]')).trim() === 'localhost:3399');
+await p.click('[data-view="settings"] [data-to="open"]');
+await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+ok('server: balance still loads through it', await p.waitForFunction(() => document.querySelector('[data-spendable]').textContent.trim() !== '–', null, { timeout: 30000 }).then(() => true, () => false));
+await p.click('[data-to="settings"]');
+await p.click('[data-server-reset]');
+ok('server: back to the default', await until(p, '[data-server-done]', '127.0.0.1:3399') && !(await worker.evaluate(() => chrome.storage.local.get('settings'))).settings.server);
 await p.fill('[data-cp-old]', 'wrong one'); await p.fill('[data-cp-new]', 'feature pw 2'); await p.fill('[data-cp-new2]', 'feature pw 2');
 await p.click('[data-cp-form] button');
 ok('change password: wrong current refused', await until(p, '[data-cp-error]', 'current password is wrong', 30000));
@@ -183,7 +197,7 @@ await p.reload();
 await sleep(1000);
 ok('opening the wallet clears the badge', (await worker.evaluate(() => chrome.action.getBadgeText({}))) === '');
 
-// ---- an abandoned add-a-wallet draft older than 30 minutes is ignored
+// ---- an abandoned add-a-wallet draft older than 5 minutes is ignored
 await worker.evaluate(() => chrome.storage.session.set({ draft: { view: 'create', mode: 'add', pendingWords: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', at: Date.now() - 6 * 60000 } }));
 await p.reload();
 await p.waitForSelector('[data-view="locked"]:not([hidden]), [data-view="open"]:not([hidden]), [data-view="create"]:not([hidden])', { timeout: 30000 });

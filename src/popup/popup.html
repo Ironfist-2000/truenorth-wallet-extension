@@ -48,6 +48,7 @@
       <img class="hero-leaf" src="icons/128.png" alt="" />
       <h1>TrueNorth Wallet</h1>
       <p class="muted">A NORTH wallet in your browser. Your keys are encrypted with your password and never leave this device.</p>
+      <p class="muted small">An independent, community-built wallet: not made by the TrueNorth Core developers.</p>
       <div class="stack">
         <button class="btn primary" type="button" data-to="create">Create a new wallet</button>
         <button class="btn" type="button" data-to="restore">I have recovery words</button>
@@ -109,15 +110,17 @@
     <section class="flow" data-view="core" hidden>
       <h1>Import from TrueNorth Core</h1>
       <p class="muted small">Copies your Core wallet's private key into the extension, so both can spend the same NORTH. Core keeps working as before.</p>
+      <p class="warn"><code>listdescriptors true</code> prints your Core wallet's master private key. Anyone who sees it can take every coin that wallet holds, now or later. Run it only on your own computer, with nobody watching your screen, and never share or screenshot what it prints. The extension clears it from this box and your clipboard once it's read.</p>
       <ol class="steps small">
-        <li>In TrueNorth Core's <code>bin</code> folder, with <code>truenorthd</code> running. If your wallet has a passphrase, unlock it first:
-          <pre class="mono">./truenorth-cli -rpcwallet=<i>yourwallet</i> walletpassphrase "<i>your passphrase</i>" 60</pre></li>
+        <li>In TrueNorth Core's <code>bin</code> folder, with <code>truenorthd</code> running. If your wallet has a passphrase, unlock it for 60 seconds (type the passphrase when asked, so it doesn't land in your shell history):
+          <pre class="mono">./truenorth-cli -rpcwallet=<i>yourwallet</i> -stdinwalletpassphrase walletpassphrase 60</pre></li>
         <li>Show the wallet's descriptors, including its private key:
           <pre class="mono">./truenorth-cli -rpcwallet=<i>yourwallet</i> listdescriptors true</pre></li>
         <li>Copy everything it prints and paste it below.</li>
       </ol>
       <textarea data-core-text rows="4" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="{ &quot;wallet_name&quot;: … }"></textarea>
       <p class="muted small">Only <span class="mono">north1z…</span> addresses (Core's default) are imported. Coins on other address types stay in Core.</p>
+      <p class="muted small">Core and the extension each keep track of addresses on their own, so their balances and history can differ: a payment to an address Core handed out far ahead may not show here, and each shows only its own pending payments. Using one of them for everyday payments avoids surprises.</p>
       <p class="warn" data-core-replaces hidden>This replaces the wallet saved in this browser. Only continue if you have that wallet's backup.</p>
       <p class="error" data-core-error hidden></p>
       <div class="actions">
@@ -316,6 +319,21 @@
         </form>
       </div>
       <div class="card">
+        <h2>Server</h2>
+        <p class="muted small">Balances and payments go through <span data-server-now></span>, which sees your wallets' public addresses together with your IP address. For more privacy, use your own server or another you trust running the TrueNorth explorer.</p>
+        <input type="url" data-server autocomplete="off" spellcheck="false" placeholder="https://explorer.example" aria-label="Server address" />
+        <p class="error" data-server-error hidden></p>
+        <p class="muted small" data-server-done hidden></p>
+        <div class="actions">
+          <button class="btn small" type="button" data-server-save>Use this server</button>
+          <button class="btn small ghost" type="button" data-server-reset>Back to the default</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>About</h2>
+        <p class="muted small">TrueNorth Wallet is independent and community-built, not made by the TrueNorth Core developers. Its code is open source (MIT) and hasn't had an independent security review. Fake wallet extensions are a common way to lose coins: install it only from the Chrome Web Store listing linked in its <a href="https://github.com/Ironfist-2000/truenorth-wallet-extension#is-this-the-real-extension" target="_blank" rel="noopener">source repository</a>.</p>
+      </div>
+      <div class="card">
         <h2>Remove this wallet</h2>
         <p class="muted small" data-forget-note>Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.</p>
         <label class="check"><input type="checkbox" data-forget-sure /> <span data-forget-check>I have my 12 words written down</span></label>
@@ -323,7 +341,7 @@
         <p class="error" data-forget-error hidden>Wrong password.</p>
         <button class="btn danger" type="button" data-forget disabled>Remove the wallet from this browser</button>
       </div>
-      <p class="muted small center-text"><span data-version></span> · Balances from <a href="https://tnexplore.com" target="_blank" rel="noopener">tnexplore.com</a></p>
+      <p class="muted small center-text"><span data-version></span> · Balances from <a data-server-foot href="https://tnexplore.com" target="_blank" rel="noopener">tnexplore.com</a></p>
     </section>
   </main>
   <script type="module" src="popup.js"></script>

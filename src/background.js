@@ -6,7 +6,7 @@
 //   - every 2 minutes, checks each wallet's public addresses for incoming payments (no keys needed,
 //     works while locked) and shows a notification and a badge, unless turned off in Settings.
 import { LOCK_ALARM, lockNow } from './session.js';
-import { EXPLORER } from './config.js';
+import { serverUrl } from './lib/server.js';
 import { formatNorth } from './lib/northtx.js';
 
 const WATCH_ALARM = 'watch';
@@ -31,7 +31,7 @@ chrome.runtime.onStartup.addListener(setUp);
 async function totals(addresses) {
   let balance = 0n, count = 0;
   for (let i = 0; i < addresses.length; i += 100) {
-    const res = await fetch(`${EXPLORER}/api/v1/wallet/activity?addresses=${addresses.slice(i, i + 100).join(',')}`, { cache: 'no-store' });
+    const res = await fetch(`${await serverUrl()}/api/v1/wallet/activity?addresses=${addresses.slice(i, i + 100).join(',')}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     for (const a of Object.values((await res.json()).activity)) { balance += BigInt(a.balance); count += a.tx_count; }
   }

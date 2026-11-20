@@ -7,7 +7,8 @@ import { deriveFromWords, wordsAreValid, normalizeWords, coreRestoreCommands, co
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
-import { NET, EXPLORER } from '../config.js';
+import { NET } from '../config.js';
+import { serverUrl } from './server.js';
 
 // Unused addresses in a row before we stop looking: BIP-44's usual 20 for a words wallet; 100 for a
 // Core wallet, which hands out addresses from a 1,000-key pool and can leave long unused runs.
@@ -226,9 +227,10 @@ export async function deleteVault() {
 // ---------------------------------------------------------------- the chain, via the explorer
 
 async function api(path, options) {
+  const base = await serverUrl();
   const url = path.startsWith('history?')
-    ? `${EXPLORER}/api/v1/address/${new URLSearchParams(path.slice(8)).get('address')}/summary?limit=50`
-    : `${EXPLORER}/api/v1/wallet/${path}`;
+    ? `${base}/api/v1/address/${new URLSearchParams(path.slice(8)).get('address')}/summary?limit=50`
+    : `${base}/api/v1/wallet/${path}`;
   let res;
   try {
     res = await fetch(url, { cache: 'no-store', ...options, signal: AbortSignal.timeout(20000) });

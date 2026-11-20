@@ -23,15 +23,17 @@ blockchain; your recovery words or private key bring the wallet back.
 
 ## What is sent, and to whom
 
-The extension talks to one server: **tnexplore.com**, the community TrueNorth explorer, run by the same
-developer. To show balances and history, find your coins and send payments, it sends that server:
+The extension talks to one server: by default **tnexplore.com**, the community TrueNorth explorer, run by the
+same developer. In Settings you can choose another server running the TrueNorth explorer (its source is public),
+such as your own; the extension then asks Chrome for permission to reach it, and sends it what is listed here
+instead. To show balances and history, find your coins and send payments, it sends that server:
 
 - your wallets' **public addresses** (when you open a wallet, and, if "Notify me when NORTH arrives" is on,
   every 2 minutes from the background, even while the wallet is locked);
 - **signed transactions** you approve, to be passed to the TrueNorth network;
 - requests for fee rates and the status of transactions.
 
-Like any web server, tnexplore.com sees the IP address your requests come from. It does not receive your
+Like any web server, the server sees the IP address your requests come from. It does not receive your
 recovery words, private keys or password: those never leave your device, and payments are signed inside
 the extension. Addresses and transactions are public on the blockchain anyway; what the server could learn
 is that these addresses are looked up together, from your IP address.
@@ -60,6 +62,7 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 - **alarms**: to auto-lock, and to check for incoming payments every 2 minutes.
 - **notifications**: to tell you when NORTH arrives (can be turned off in Settings).
 - **tnexplore.com**: to read balances and send payments, as above.
+- **A server you choose** (optional, asked for only when you choose it in Settings): the same, through that server.
 - **Read and change data on all websites**: so that any shop's "Pay with NORTH" button can open the
   extension. On web pages it only adds `window.truenorth` and watches for clicks on payment links; it
   doesn't read or send anything else from the pages you visit.

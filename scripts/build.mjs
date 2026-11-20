@@ -33,7 +33,9 @@ await build({
   bundle: true, format: 'iife', target: 'chrome116', outdir: out, minify: false, logLevel: 'warning',
 });
 const manifest = readFileSync('src/manifest.json', 'utf8').replaceAll('__EXPLORER__', explorer);
-writeFileSync(`${out}/manifest.json`, regtest ? manifest.replace('"TrueNorth Wallet"', '"TrueNorth Wallet (regtest)"') : manifest);
+writeFileSync(`${out}/manifest.json`, regtest
+  ? manifest.replace('"TrueNorth Wallet"', '"TrueNorth Wallet (regtest)"').replace(`"${explorer}/*"]`, `"${explorer}/*", "http://localhost/*"]`)
+  : manifest);
 cpSync('src/popup/popup.html', `${out}/popup.html`);
 cpSync('src/approve/approve.html', `${out}/approve.html`);
 cpSync('src/popup/popup.css', `${out}/popup.css`);

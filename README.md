@@ -1,5 +1,21 @@
 # TrueNorth Wallet (Chrome extension)
 
+> **Independent and community-built.** TrueNorth Wallet is not made by the TrueNorth Core developers. It is open
+> source (MIT) and has **not had an independent security review**.
+
+## Is this the real extension?
+
+Fake wallet extensions are a common way to lose coins. The only genuine listing is:
+
+- Chrome Web Store: *(link added when the listing is published)*
+- Extension ID: *(added when the listing is published)*
+
+Check that the listing you install has this ID (it's in the address of the store page, and in
+`chrome://extensions` with Developer mode on). Any other "TrueNorth Wallet" is not this one.
+
+Every store version is built from a tagged release here (`v0.1.0`, ...), and you can check that what Chrome
+installed is that release byte for byte: see [Check the store copy](#check-the-store-copy).
+
 A NORTH wallet in the browser toolbar. Your wallet is 12 recovery words, encrypted with your password and kept in
 this browser; payments are built and signed inside the extension. Balances and broadcasting go through the
 community explorer's light-wallet API at [tnexplore.com](https://tnexplore.com): only public addresses and signed
@@ -80,7 +96,30 @@ reject, close, busy, no amount, a bad request, a locked wallet, and a page tryin
 - While unlocked, the words are held in `chrome.storage.session` (memory only, cleared when the browser closes,
   readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use).
 - Everything is bundled; the extension loads no remote code. Permissions: `storage`, `alarms`, `notifications`, and the
-  explorer's host.
+  explorer's host; a server chosen in Settings is asked for as an optional host permission when chosen.
+- Coins are spent a whole address at a time: the first spend from a P2QRH address reveals its public key, so no
+  coins are left behind on it. Each receive is to a fresh address, and change goes to a new change address.
+- Payment requests show the requesting origin as Chrome reports it (`sender.origin`), never anything the page
+  supplies, and say so when the request comes from a frame inside another site. Pay works only once the
+  approval window has been in front for a second.
+- Fee rates from the server are kept within 1-100 miettes per vbyte, and unusually large fees are flagged.
+- Core import: `listdescriptors true` prints the master private key; the screen says so, suggests
+  `-stdinwalletpassphrase` (so the passphrase stays out of shell history), and clears the pasted text and the
+  clipboard once read.
+- The developer account that publishes to the Chrome Web Store uses two-factor authentication; Chrome updates
+  every user automatically, so that account is the most valuable thing to protect.
+
+## Check the store copy
+
+    git checkout v<version>             # the version shown in chrome://extensions
+    npm ci && npm run build
+    node scripts/verify-store.mjs <the .crx, or the folder Chrome unpacked it to>
+
+The .crx can be downloaded with
+`https://clients2.google.com/service/update2/crx?response=redirect&prodversion=131&acceptformat=crx3&x=id%3D<extension id>%26uc`;
+an installed copy is in Chrome's profile folder under `Extensions/<extension id>/<version>`. Every file must be
+identical to the build, apart from what the store adds (its `_metadata/` signatures and `update_url` in the
+manifest). Releases are packed with `npm run package` from a clean checkout of the tag.
 
 ## Test vectors
 

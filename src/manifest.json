@@ -16,5 +16,6 @@
   ],
   "permissions": ["storage", "alarms", "notifications"],
   "host_permissions": ["__EXPLORER__/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "minimum_chrome_version": "116"
 }

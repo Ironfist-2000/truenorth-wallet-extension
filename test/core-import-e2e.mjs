@@ -63,7 +63,10 @@ await p.click('[data-core-import]');
 ok('only older address types: explained', await until(p, '[data-core-error]', 'older address types'));
 
 // ---- the real thing: the whole listdescriptors output
+ok('import screen warns that listdescriptors true prints the master private key', (await p.textContent('[data-view="core"]')).includes('prints your Core wallet\'s master private key'));
+ok('import screen unlocks with -stdinwalletpassphrase', (await p.textContent('[data-view="core"]')).includes('-stdinwalletpassphrase walletpassphrase 60'));
 await p.fill('[data-core-text]', json); await p.click('[data-core-import]');
+ok('pasted descriptors cleared from the box', (await p.inputValue('[data-core-text]')) === '');
 await p.waitForSelector('[data-view="password"]:not([hidden])');
 ok('the pasted key is cleared from the screen', (await p.inputValue('[data-core-text]')) === '');
 await p.fill('[data-pw]', 'core import pw'); await p.fill('[data-pw2]', 'core import pw'); await p.click('[data-save]');

@@ -6,7 +6,15 @@ import { formatNorth, parseNorth } from '../lib/northtx.js';
 import * as W from '../lib/wallet.js';
 import { masterKeyFromCore } from '../lib/coreimport.js';
 import { startSession, sessionSecrets, addToSession, removeFromSession, touchSession, lockNow } from '../session.js';
-import { NAME, REGTEST, NET, EXPLORER, AUTO_LOCK_MINUTES } from '../config.js';
+import { NAME, REGTEST, NET, AUTO_LOCK_MINUTES } from '../config.js';
+import { DEFAULT_SERVER, serverUrl, serverOrigin } from '../lib/server.js';
+
+let explorer = DEFAULT_SERVER;   // for transaction links; the server chosen in Settings
+const loadServer = async () => {
+  explorer = await serverUrl();
+  q('[data-server-now]').textContent = q('[data-server-foot]').textContent = new URL(explorer).host;
+  q('[data-server-foot]').href = explorer;
+};
 
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
@@ -213,6 +221,8 @@ q('[data-core-import]').addEventListener('click', () => {
   }
   error('[data-core-error]');
   q('[data-core-text]').value = '';   // it holds the private key: don't leave it on screen
+  // nor on the clipboard, where the next paste anywhere would give it away
+  navigator.clipboard.writeText('').catch(() => { /* clipboard blocked: nothing we can do */ });
   pending = { kind: 'core', secret: key };
   choosePassword();
 });
@@ -613,7 +623,7 @@ q('[data-confirm]').addEventListener('click', async () => {
     q('[data-contact-name]').value = '';
     q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
     const link = q('[data-sent-link]');
-    link.href = `${EXPLORER}/tx/${id}`;
+    link.href = `${explorer}/tx/${id}`;
     link.textContent = `${id.slice(0, 16)}…`;
     follow(id);
     reload();
@@ -779,7 +789,7 @@ async function showTx({ pending, confirmed, rec }) {
     q('[data-tx-to]').textContent = c ? `${c.name} · ${r.to}` : r.to;
     q('[data-tx-fee]').textContent = `${fmt(BigInt(r.fee))} NORTH (${r.rate} per vbyte)`;
   }
-  q('[data-tx-link]').href = `${EXPLORER}/tx/${id}`;
+  q('[data-tx-link]').href = `${explorer}/tx/${id}`;
   q('[data-tx-link]').textContent = `${id.slice(0, 16)}…`;
   q('[data-bump-box]').hidden = !pending;
   show('tx');
@@ -985,6 +995,7 @@ async function start() {
   chrome.action.setBadgeText({ text: '' });
   chrome.storage.local.set({ unseen: 0 });
   q('[data-version]').textContent = `${NAME} ${chrome.runtime.getManifest().version}`;
+  loadServer();
   if (!(await W.hasVault())) return (await resumeDraft()) || show('welcome');
   if (!(await sessionSecrets())) return (await resumeDraft()) || show('locked');
   try {
@@ -996,3 +1007,38 @@ async function start() {
   }
 }
 start();
+
+// ---- server: tnexplore.com, or another running the TrueNorth explorer
+
+q('[data-server-save]').addEventListener('click', () => {
+  error('[data-server-error]');
+  q('[data-server-done]').hidden = true;
+  let origin;
+  try { origin = serverOrigin(q('[data-server]').value); } catch (e) { return error('[data-server-error]', e.message); }
+  // asked straight from the click: Chrome only shows its permission prompt for a user action
+  chrome.permissions.request({ origins: [`${origin}/*`] }).then(async (granted) => {
+    if (!granted) return error('[data-server-error]', 'The extension needs permission to reach that server.');
+    try {
+      const res = await fetch(`${origin}/api/v1/wallet/fees`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const f = await res.json();
+      if (!res.ok || f.normal === undefined) throw new Error();
+    } catch {
+      if (origin !== new URL(DEFAULT_SERVER).origin) chrome.permissions.remove({ origins: [`${origin}/*`] }).catch(() => {});
+      return error('[data-server-error]', 'That server doesn\'t answer like a TrueNorth explorer. Check the address.');
+    }
+    await useServer(origin === new URL(DEFAULT_SERVER).origin ? '' : origin);
+  }, (e) => error('[data-server-error]', String(e.message || e)));
+});
+
+q('[data-server-reset]').addEventListener('click', () => useServer(''));
+
+async function useServer(origin) {
+  const old = (await W.getSettings()).server;
+  await W.setSettings({ server: origin });
+  if (old && old !== origin) chrome.permissions.remove({ origins: [`${old}/*`] }).catch(() => {});
+  q('[data-server]').value = '';
+  await loadServer();
+  q('[data-server-done]').textContent = `Now using ${new URL(explorer).host}.`;
+  q('[data-server-done]').hidden = false;
+  if (wallet) reload();
+}

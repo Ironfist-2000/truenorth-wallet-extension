@@ -151,11 +151,19 @@ export function vsize(nInputs, outputScripts) {
 export function buildPayment({ utxos, toScript, amount, changeScript, feeRate }) {
   amount = BigInt(amount); feeRate = BigInt(feeRate);
   if (amount < DUST_LIMIT) throw new Error(`The amount must be at least ${DUST_LIMIT} miettes.`);
-  const coins = [...utxos].sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0));
+  // Coins are spent a whole address at a time: the first spend from a P2QRH address reveals its public
+  // key, so nothing should be left behind on it. Addresses holding the most go first.
+  const byAddress = new Map();
+  for (const coin of utxos) {
+    const k = coin.script.join(',');
+    if (!byAddress.has(k)) byAddress.set(k, { total: 0n, coins: [] });
+    const g = byAddress.get(k); g.coins.push(coin); g.total += coin.amount;
+  }
+  const groups = [...byAddress.values()].sort((a, b) => (b.total > a.total ? 1 : b.total < a.total ? -1 : 0));
   const chosen = [];
   let total = 0n;
-  for (const coin of coins) {
-    chosen.push(coin); total += coin.amount;
+  for (const g of groups) {
+    for (const coin of g.coins) { chosen.push(coin); total += coin.amount; }
     const feeWithChange = feeRate * BigInt(vsize(chosen.length, [toScript, changeScript]));
     if (total >= amount + feeWithChange) break;
   }
