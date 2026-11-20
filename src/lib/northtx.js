@@ -148,14 +148,15 @@ export function vsize(nInputs, outputScripts) {
 // `feeRate` miettes per vbyte, with change to `changeScript` (dropped into the fee
 // when it would be dust). utxos: [{ txid, vout, amount, script, key }] with amount
 // in miettes. Returns { tx, prevouts, keys, fee, change } or throws if funds fall short.
-export function buildPayment({ utxos, toScript, amount, changeScript, feeRate }) {
+export function buildPayment({ utxos, toScript, amount, changeScript, feeRate, wholeAddresses = false }) {
   amount = BigInt(amount); feeRate = BigInt(feeRate);
   if (amount < DUST_LIMIT) throw new Error(`The amount must be at least ${DUST_LIMIT} miettes.`);
-  // Coins are spent a whole address at a time: the first spend from a P2QRH address reveals its public
-  // key, so nothing should be left behind on it. Addresses holding the most go first.
+  // Largest coins first. With wholeAddresses, coins are taken a whole address at a time (addresses holding
+  // the most first): the first spend from a P2QRH address reveals its public key, so nothing is left behind
+  // on it, at the cost of a slightly bigger fee. Otherwise each coin is its own group.
   const byAddress = new Map();
-  for (const coin of utxos) {
-    const k = coin.script.join(',');
+  for (const [i, coin] of utxos.entries()) {
+    const k = wholeAddresses ? coin.script.join(',') : i;
     if (!byAddress.has(k)) byAddress.set(k, { total: 0n, coins: [] });
     const g = byAddress.get(k); g.coins.push(coin); g.total += coin.amount;
   }

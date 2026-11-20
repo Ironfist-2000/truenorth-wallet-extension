@@ -868,6 +868,10 @@ q('[data-autolock-select]').addEventListener('change', async (e) => {
   await touchSession();   // the new time applies from now
 });
 q('[data-notify]').addEventListener('change', (e) => W.setSettings({ notify: e.target.checked }));
+q('[data-whole]').addEventListener('change', async (e) => {
+  await W.setSettings({ wholeAddresses: e.target.checked });
+  if (state) state.wholeAddresses = e.target.checked;   // the next payment uses it without a refresh
+});
 
 q('[data-cp-form]').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -892,6 +896,7 @@ async function resetSettings() {
   const settings = await W.getSettings();
   q('[data-autolock-select]').value = String(settings.autoLockMinutes);
   q('[data-notify]').checked = settings.notify;
+  q('[data-whole]').checked = settings.wholeAddresses;
   for (const k of ['old', 'new', 'new2']) q(`[data-cp-${k}]`).value = '';
   error('[data-cp-error]');
   q('[data-cp-done]').hidden = true;

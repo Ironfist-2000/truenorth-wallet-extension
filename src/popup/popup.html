@@ -308,6 +308,8 @@
         <p class="muted small">It also locks whenever the browser closes. (Default: <span data-autolock></span> minutes.)</p>
         <label class="check"><input type="checkbox" data-notify /> Notify me when NORTH arrives</label>
         <p class="muted small">Checks your wallets' public addresses every 2 minutes, even while locked.</p>
+        <label class="check"><input type="checkbox" data-whole /> Empty each address I spend from</label>
+        <p class="muted small">Sending from an address reveals its public key. With this on, a payment also moves any other coins on that address back to you, to a fresh address. The amount sent is the same; the fee is slightly higher.</p>
         <h2 class="sub">Change password</h2>
         <form class="stack" data-cp-form>
           <input type="password" data-cp-old autocomplete="current-password" placeholder="Current password" aria-label="Current password" />

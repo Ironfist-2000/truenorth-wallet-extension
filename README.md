@@ -97,8 +97,9 @@ reject, close, busy, no amount, a bad request, a locked wallet, and a page tryin
   readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use).
 - Everything is bundled; the extension loads no remote code. Permissions: `storage`, `alarms`, `notifications`, and the
   explorer's host; a server chosen in Settings is asked for as an optional host permission when chosen.
-- Coins are spent a whole address at a time: the first spend from a P2QRH address reveals its public key, so no
-  coins are left behind on it. Each receive is to a fresh address, and change goes to a new change address.
+- Each receive is to a fresh address, and change goes to a new change address. Optionally (Settings -> "Empty each
+  address I spend from"), coins are spent a whole address at a time: the first spend from a P2QRH address reveals
+  its public key, so nothing is left behind on it, for a slightly bigger fee.
 - Payment requests show the requesting origin as Chrome reports it (`sender.origin`), never anything the page
   supplies, and say so when the request comes from a frame inside another site. Pay works only once the
   approval window has been in front for a second.

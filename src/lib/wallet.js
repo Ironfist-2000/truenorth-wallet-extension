@@ -185,7 +185,7 @@ export async function setWatched(id, addresses) {
 // ---------------------------------------------------------------- settings, address book
 
 const SETTINGS = 'settings';
-export const DEFAULT_SETTINGS = { autoLockMinutes: 15, notify: true };
+export const DEFAULT_SETTINGS = { autoLockMinutes: 15, notify: true, wholeAddresses: false };
 
 export async function getSettings() {
   const { [SETTINGS]: s } = await chrome.storage.local.get(SETTINGS);
@@ -345,7 +345,8 @@ export async function refresh(wallet) {
       }
     }
   }
-  return { balance, coins, receive: found.nextReceive.address, change: found.nextChange, used: found.used, indexing: found.indexing };
+  const { wholeAddresses } = await getSettings();   // coin selection's choice, for preparePayment
+  return { balance, coins, receive: found.nextReceive.address, change: found.nextChange, used: found.used, indexing: found.indexing, wholeAddresses };
 }
 
 // Confirmed history across the wallet's addresses, newest first: one entry per transaction,
@@ -483,7 +484,7 @@ export function preparePayment(state, toAddress, amount, rate) {
     amount = total - fee;
     if (amount < DUST_LIMIT) throw new Error('funds');
   }
-  return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate });
+  return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses });
 }
 
 // Signs the reviewed payment and sends it; returns its transaction id.

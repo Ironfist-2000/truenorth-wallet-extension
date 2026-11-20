@@ -148,6 +148,10 @@ ok('auto-lock set to 5 minutes (saved, and the timer follows)', (await worker.ev
 await p.uncheck('[data-notify]'); await sleep(300);
 ok('notifications can be turned off', (await worker.evaluate(() => chrome.storage.local.get('settings'))).settings.notify === false);
 await p.check('[data-notify]'); await sleep(300);
+ok('"Empty each address" is off by default', !(await p.isChecked('[data-whole]')));
+await p.check('[data-whole]'); await sleep(300);
+ok('"Empty each address" can be turned on', (await worker.evaluate(() => chrome.storage.local.get('settings'))).settings.wholeAddresses === true);
+await p.uncheck('[data-whole]'); await sleep(300);
 // server: plain http elsewhere refused; another server (localhost, same explorer) used for balances and links
 ok('About: says it is independent', (await p.textContent('[data-view="settings"]')).includes('not made by the TrueNorth Core developers'));
 await p.fill('[data-server]', 'http://example.com'); await p.click('[data-server-save]');
