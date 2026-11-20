@@ -1,13 +1,15 @@
 // Builds the extension into dist/ (load it from chrome://extensions with "Load unpacked").
 //   node scripts/build.mjs             mainnet, explorer https://tnexplore.com
 //   node scripts/build.mjs --regtest   regtest, explorer http://127.0.0.1:3399 (for test/e2e.mjs)
+//   node scripts/build.mjs --demo=URL  mainnet against a demo explorer at URL, into dist-demo/ (store/make-images.mjs)
 // Everything is bundled: an extension may not load code from anywhere else.
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 
 const regtest = process.argv.includes('--regtest');
-const explorer = regtest ? 'http://127.0.0.1:3399' : 'https://tnexplore.com';
-const out = regtest ? 'dist-regtest' : 'dist';
+const demo = process.argv.find((a) => a.startsWith('--demo='))?.slice(7);
+const explorer = regtest ? 'http://127.0.0.1:3399' : demo || 'https://tnexplore.com';
+const out = regtest ? 'dist-regtest' : demo ? 'dist-demo' : 'dist';
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

@@ -189,7 +189,11 @@ ok('remove: wrong password refused, wallet kept', await until(p, '[data-forget-e
 await p.fill('[data-forget-pw]', 'e2e password 1'); await p.click('[data-forget]');
 await p.waitForSelector('[data-view="welcome"]:not([hidden])');
 ok('removed: vault deleted', !(await worker.evaluate(() => chrome.storage.local.get(null))).wallets?.list?.length);
+// wait for the welcome screen the removal leads to, then for the restore screen: a click while the popup is
+// still re-rendering can be lost
+await p.waitForSelector('[data-view="welcome"]:not([hidden])', { timeout: 20000 });
 await p.click('[data-view="welcome"] [data-to="restore"]');
+await p.waitForSelector('[data-view="restore"]:not([hidden])', { timeout: 20000 });
 await p.fill('[data-restore-words]', 'notaword ' + words.split(' ').slice(1).join(' '));   // not on the word list, so never valid
 await p.click('[data-restore]');
 ok('bad words refused', await until(p, '[data-restore-error]'));
