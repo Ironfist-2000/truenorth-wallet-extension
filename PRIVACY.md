@@ -1,6 +1,6 @@
 # Privacy policy: TrueNorth Wallet (Chrome extension)
 
-Last updated: 18 November 2026
+Last updated: 20 November 2026
 
 TrueNorth Wallet is a wallet for NORTH (TrueNorth) that runs in your browser. It has no accounts, no
 analytics and no tracking. This page says what it keeps, what it sends, and to whom.
@@ -72,4 +72,5 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 If this policy changes, the new version will be published in the extension's repository with the date at
 the top. Questions or concerns: open an issue at https://github.com/Ironfist-2000/truenorth-wallet-extension.
 
-The extension's code is open source (MIT) and has not yet had an independent security review.
+The extension's code is open source (MIT). Its developers have reviewed it for security, but it has not yet
+been independently audited.

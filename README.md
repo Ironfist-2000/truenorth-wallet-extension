@@ -1,7 +1,8 @@
 # TrueNorth Wallet (Chrome extension)
 
 > **Independent and community-built.** TrueNorth Wallet is not made by the TrueNorth Core developers. It is open
-> source (MIT) and has **not had an independent security review**.
+> source (MIT). Its developers have reviewed it for security (see *Security notes*), but it has **not yet been
+> independently audited**.
 
 ## Is this the real extension?
 

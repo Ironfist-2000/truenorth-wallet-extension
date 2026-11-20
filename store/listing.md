@@ -19,7 +19,7 @@ A NORTH wallet: 12 recovery words, payments signed on your device. Balances from
 ```text
 TrueNorth Wallet keeps NORTH, the coin of the TrueNorth network, in your browser toolbar.
 
-Independent and community-built: TrueNorth Wallet is not made by the TrueNorth Core developers. It is open source (MIT) and has not had an independent security review, so start with small amounts.
+Independent and community-built: TrueNorth Wallet is not made by the TrueNorth Core developers. It is open source (MIT) and has been reviewed for security by its developers, but not yet independently audited, so start with small amounts.
 
 YOUR KEYS STAY ON YOUR DEVICE
 • A wallet is 12 recovery words, created and kept on your computer.
