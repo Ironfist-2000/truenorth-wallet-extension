@@ -86,6 +86,10 @@ await p.waitForSelector('[data-review-box]:not([hidden])', { timeout: 20000 });
 await p.waitForTimeout(400);
 shots.send = await p.screenshot();
 await p.click('[data-cancel]');
+// website payments are opt-in: turn them on, as a user would, before visiting the shop
+await p.click('[data-to="settings"]'); await p.waitForSelector('[data-view="settings"]:not([hidden])');
+await p.check('[data-sitepay]'); await p.waitForFunction(() => /On\./.test(document.querySelector('[data-sitepay-note]')?.textContent || ''), null, { timeout: 15000 });
+await p.click('[data-view="settings"] [data-to="open"]');
 
 // the shop under a reserved .example name (never a real site), so the approval window shows a shop's origin
 await ctx.route('https://maple-coffee.example/**', async (route) => route.fulfill({ status: 200, contentType: 'text/html', body: await (await fetch(`http://127.0.0.1:${PORT}/shop.html`)).text() }));

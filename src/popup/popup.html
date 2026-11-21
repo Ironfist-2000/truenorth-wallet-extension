@@ -321,6 +321,12 @@
         </form>
       </div>
       <div class="card">
+        <h2>Websites</h2>
+        <label class="check"><input type="checkbox" data-sitepay /> Let websites request NORTH payments</label>
+        <p class="muted small">Makes "Pay with NORTH" buttons and <span class="mono">truenorth:</span> links on shops open this wallet, where you see the request and decide. Chrome asks you to allow access to websites; the extension uses it only for this. Off, no script of the extension runs on any website, and websites can't tell it's installed.</p>
+        <p class="muted small" data-sitepay-note hidden></p>
+      </div>
+      <div class="card">
         <h2>Server</h2>
         <p class="muted small">Balances and payments go through <span data-server-now></span>, which sees your wallets' public addresses together with your IP address. For more privacy, use your own server or another you trust running the TrueNorth explorer.</p>
         <input type="url" data-server autocomplete="off" spellcheck="false" placeholder="https://explorer.example" aria-label="Server address" />

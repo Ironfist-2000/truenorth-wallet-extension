@@ -42,8 +42,12 @@ private key, which Settings shows as the two descriptors.
 
 ## Paying from websites
 
-Pages can ask the wallet for a payment. The extension opens its own approval window showing the requesting site
-(as Chrome reports it), what is asked, the fee and the balance; nothing is sent until the user clicks Pay.
+Off by default: the user turns it on in Settings → Websites, which asks Chrome for access to websites (an
+optional host permission) and only then registers the two page scripts (`chrome.scripting`). Off again, the
+scripts are unregistered and the access removed; while it's off no script of the extension runs on any website.
+
+Pages can then ask the wallet for a payment. The extension opens its own approval window showing the requesting
+site (as Chrome reports it), what is asked, the fee and the balance; nothing is sent until the user clicks Pay.
 
 ```js
 if (window.truenorth?.isTrueNorthWallet) {
@@ -63,8 +67,9 @@ if (window.truenorth?.isTrueNorthWallet) {
 - Sites learn nothing else: no addresses, no balances. Payment links follow TrueNorth's `doc/payment-uri.md`.
 - Existing "Pay with NORTH" links (`truenorth:…`, or the tncoin.xyz web wallet's `/wallet/#truenorth:…`, as made
   on tncoin.xyz/merchants/) open the extension when it's installed and work as plain links when it isn't.
-- Permission note: to offer this on any shop, the content scripts run on all https pages (plus http://localhost and
-  127.0.0.1 for testing). They only add `window.truenorth` and watch for clicks on payment links.
+- Permission note: to offer this on any shop, the scripts run on all https pages (plus http://localhost and
+  127.0.0.1 for testing) while the feature is on. They only add `window.truenorth` and watch for clicks on payment
+  links. Shops should check for `window.truenorth` before using it, since it's absent while the feature is off.
 
 Status: in development, not yet published.
 

@@ -36,7 +36,8 @@ await build({
 });
 const manifest = readFileSync('src/manifest.json', 'utf8').replaceAll('__EXPLORER__', explorer);
 writeFileSync(`${out}/manifest.json`, regtest
-  ? manifest.replace('"TrueNorth Wallet"', '"TrueNorth Wallet (regtest)"').replace(`"${explorer}/*"]`, `"${explorer}/*", "http://localhost/*"]`)
+  ? manifest.replace('"TrueNorth Wallet"', '"TrueNorth Wallet (regtest)"').replace(`"${explorer}/*"]`, `"${explorer}/*", "http://localhost/*", "https://*/*", "http://127.0.0.1/*"]`)
+  : demo ? manifest.replace(`"${explorer}/*"]`, `"${explorer}/*", "https://*/*", "http://localhost/*", "http://127.0.0.1/*"]`)   // demo: website access pre-granted, no prompt
   : manifest);
 cpSync('src/popup/popup.html', `${out}/popup.html`);
 cpSync('src/approve/approve.html', `${out}/approve.html`);

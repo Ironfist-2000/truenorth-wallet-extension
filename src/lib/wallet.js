@@ -185,7 +185,7 @@ export async function setWatched(id, addresses) {
 // ---------------------------------------------------------------- settings, address book
 
 const SETTINGS = 'settings';
-export const DEFAULT_SETTINGS = { autoLockMinutes: 15, notify: true, wholeAddresses: false };
+export const DEFAULT_SETTINGS = { autoLockMinutes: 15, notify: true, wholeAddresses: false, sitePayments: false };
 
 export async function getSettings() {
   const { [SETTINGS]: s } = await chrome.storage.local.get(SETTINGS);

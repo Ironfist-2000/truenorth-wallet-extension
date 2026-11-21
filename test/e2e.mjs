@@ -126,8 +126,8 @@ ok('both payments wait in the mempool, the second spending the first one\'s chan
 // speeding up the first would replace it and cancel the second: refused, with the reason
 await p.click('[data-tab="history"]');
 await until(p, '[data-history] li.pending', 'Pending', 30000);
-const firstRow = (await p.$$('[data-history] li.pending')).at(-1);   // newest first: the 1.25 payment is last
-await firstRow.click();
+// newest first: the 1.25 payment is the last pending row; a locator finds it again at click time (the list redraws)
+await p.locator('[data-history] li.pending').last().click({ timeout: 30000 });
 ok('Speed up refused for a payment whose change is already spent', await until(p, '[data-bump-error]', 'already spends this one'));
 await p.click('[data-view="tx"] [data-to="open"]').catch(() => {});
 mine();

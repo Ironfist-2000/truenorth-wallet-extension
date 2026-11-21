@@ -124,6 +124,11 @@ ok('the other wallet is unlocked too (Savings, 3)', await spendable(p, '3'));
 // ---- pay from Savings through a page; the approval window offers both
 const SHOP = cli('getnewaddress', '', 'bech32m');
 await ctx.route('http://127.0.0.1:4400/shop.html', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><button id="b">Pay</button><script>b.onclick=()=>window.truenorth.requestPayment('truenorth:${SHOP}?amount=0.5&label=Shop').then((r)=>{document.body.dataset.r=r.txid},(e)=>{document.body.dataset.r='err '+e.code})</script>` }));
+// website payments are opt-in: turn them on in Settings first
+await p.click('[data-to="settings"]'); await p.waitForSelector('[data-view="settings"]:not([hidden])');
+await p.check('[data-sitepay]');
+ok('website payments turned on', await until(p, '[data-sitepay-note]', 'On.'));
+await p.click('[data-view="settings"] [data-to="open"]');
 const shop = watch(await ctx.newPage());
 await shop.goto('http://127.0.0.1:4400/shop.html');
 await sleep(500);

@@ -35,7 +35,8 @@ const shopHtml = `<!doctype html><meta charset="utf-8"><title>Test shop</title>
   document.getElementById('js').onclick = () => { reset(); window.truenorth.requestPayment('truenorth:${SHOP}?amount=0.5&label=Test%20Shop&message=Order%20%237').then(done, fail); };
   document.getElementById('any').onclick = () => { reset(); window.truenorth.requestPayment({ address: '${SHOP}', label: 'Tip jar' }).then(done, fail); };
   // on load, with no click at all: must be refused, and no window may open
-  setTimeout(() => window.truenorth.requestPayment('truenorth:${SHOP}?amount=1').then(() => { document.body.dataset.noclick = 'paid'; }, (e) => { document.body.dataset.noclick = String(e.code); }), 300);
+  // like a real shop, only when the wallet is there (website payments can be off)
+  setTimeout(() => window.truenorth && window.truenorth.requestPayment('truenorth:${SHOP}?amount=1').then(() => { document.body.dataset.noclick = 'paid'; }, (e) => { document.body.dataset.noclick = String(e.code); }), 300);
   document.getElementById('bad').onclick = () => { reset(); window.truenorth.requestPayment('truenorth:${SHOP}?amount=1,5').then(done, fail); };
 </script>`;
 
@@ -71,6 +72,22 @@ for (let i = 0; i < 40; i++) {
   await popup.reload(); await popup.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
 }
 ok('wallet funded with 5 NORTH', (await popup.textContent('[data-spendable]')).trim() === '5');
+
+// ---- website payments are off until turned on in Settings
+{
+  const before = watch(await ctx.newPage());
+  await before.goto('http://127.0.0.1:4400/shop.html'); await sleep(1500);
+  ok('off by default: no script registered on websites', (await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).length === 0);
+  ok('off by default: the page sees no window.truenorth', await before.evaluate(() => window.truenorth === undefined));
+  await before.close();
+}
+await popup.click('[data-to="settings"]');
+await popup.waitForSelector('[data-view="settings"]:not([hidden])');
+ok('Settings: website payments switch off', !(await popup.isChecked('[data-sitepay]')));
+await popup.check('[data-sitepay]');
+ok('turned on: says so', await until(popup, '[data-sitepay-note]', 'On.'));
+ok('turned on: both scripts registered', JSON.stringify((await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).map((x) => x.id).sort()) === '["bridge","provider"]');
+await popup.click('[data-view="settings"] [data-to="open"]');
 
 // ---- the shop
 const shop = watch(await ctx.newPage());
@@ -190,6 +207,22 @@ const diag = ap.isClosed() ? 'window closed' : await ap.evaluate(() => JSON.stri
   loading: !document.querySelector('[data-loading]').hidden,
 }));
 ok('locked: paid after unlocking', /^[0-9a-f]{64}$/.test(r.result || ''), `${JSON.stringify(r)} ${diag}`);
+
+// ---- turned off again: scripts gone, pages see nothing
+await popup.goto(`${extUrl}/popup.html`);
+await popup.waitForSelector('[data-view="open"]:not([hidden]), [data-view="locked"]:not([hidden])', { timeout: 30000 });
+if (await popup.isVisible('[data-view="locked"]')) { await popup.fill('[data-unlock-pw]', 'pay e2e pw'); await popup.click('[data-unlock]'); await popup.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 }); }
+await popup.click('[data-to="settings"]');
+await popup.waitForSelector('[data-view="settings"]:not([hidden])');
+ok('Settings: the switch shows on', await popup.isChecked('[data-sitepay]'));
+await popup.uncheck('[data-sitepay]');
+ok('turned off: says so', await until(popup, '[data-sitepay-note]', 'Off.'));
+ok('turned off: no script registered', (await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).length === 0);
+{
+  const after = watch(await ctx.newPage());
+  await after.goto('http://127.0.0.1:4400/shop.html'); await sleep(1500);
+  ok('turned off: a new page sees no window.truenorth', await after.evaluate(() => window.truenorth === undefined));
+}
 
 ok('no script errors', errors.length === 0, errors[0]);
 await ctx.close();

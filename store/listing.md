@@ -34,7 +34,8 @@ EVERYDAY PAYMENTS
 • Several wallets under one password, each with its own name.
 • Import a TrueNorth Core wallet, or restore one from its 12 words. The same words open the wallet at tncoin.xyz and in Northbound.
 
-PAY ON WEBSITES
+PAY ON WEBSITES (turn on in Settings)
+• Off by default: until you turn it on, the extension doesn't touch any website, and websites can't tell it's installed.
 • Shops can show a "Pay with NORTH" button. The extension opens its own window with the shop, the amount and the address, and nothing is sent unless you click Pay.
 • Websites can't see your addresses, balances or wallets.
 
@@ -67,8 +68,8 @@ A wallet for the NORTH cryptocurrency: create or import wallets, receive and sen
 | alarms | Locks the wallet after the chosen idle time, and checks for incoming payments every 2 minutes (if the user leaves notifications on). |
 | notifications | Tells the user when NORTH arrives in one of their wallets. Can be turned off in Settings. |
 | Host permission: https://tnexplore.com/* | The community TrueNorth explorer: reads balances, coins and history for the wallet's public addresses, gets fee rates, and broadcasts payments the user has signed. |
-| Optional host permissions (https://*/*, localhost) | Asked for only if the user chooses another explorer server in Settings, and only for that server's address. |
-| Content scripts on all https pages | Lets any shop's "Pay with NORTH" button reach the wallet: it adds window.truenorth (a request-a-payment call) to pages and watches for clicks on truenorth: payment links. It reads nothing else from pages and sends nothing from them; every request opens the extension's own approval window, where the user decides. |
+| scripting | Registers the two website-payment scripts, only after the user turns website payments on in Settings (and unregisters them when it's turned off). Nothing runs on websites by default. |
+| Optional host permissions (https://*/*, localhost) | Never granted at install. Asked for only when the user turns on website payments in Settings (removed when turned off), so any shop's "Pay with NORTH" button can reach the wallet: the scripts add window.truenorth (a request-a-payment call) to pages and watch for clicks on truenorth: payment links, and read or send nothing else; every request opens the extension's own approval window, where the user decides. Also asked for, for that one address only, if the user chooses another explorer server. |
 
 **Remote code:** No, I am not using remote code. (Everything is bundled; the extension loads no scripts from anywhere.)
 

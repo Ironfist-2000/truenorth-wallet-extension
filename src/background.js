@@ -8,6 +8,7 @@
 import { LOCK_ALARM, lockNow } from './session.js';
 import { serverUrl } from './lib/server.js';
 import { formatNorth } from './lib/northtx.js';
+import { SITE_ORIGINS } from './lib/sitepay.js';
 
 const WATCH_ALARM = 'watch';
 
@@ -21,7 +22,36 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 function setUp() {
   chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 2 });
+  syncSiteScripts();
 }
+
+// ---------------------------------------------------------------- website payments (opt-in)
+
+// provider.js adds window.truenorth to pages (in the page's own world); bridge.js relays its requests and
+// catches clicks on truenorth: links. Registered only while the setting is on and Chrome has granted the
+// site origins; otherwise no script of ours runs on any website.
+const SITE_SCRIPTS = [
+  { id: 'provider', js: ['provider.js'], world: 'MAIN' },
+  { id: 'bridge', js: ['bridge.js'] },
+].map((s) => ({ matches: SITE_ORIGINS, runAt: 'document_start', allFrames: true, persistAcrossSessions: true, ...s }));
+
+async function syncSiteScripts() {
+  const { settings } = await chrome.storage.local.get('settings');
+  const granted = await chrome.permissions.contains({ origins: SITE_ORIGINS });
+  const want = Boolean(settings?.sitePayments) && granted;
+  const have = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
+  if (have.length && (!want || have.length !== SITE_SCRIPTS.length)) await chrome.scripting.unregisterContentScripts();
+  if (want && have.length !== SITE_SCRIPTS.length) await chrome.scripting.registerContentScripts(SITE_SCRIPTS);
+  // access taken away in chrome://extensions: the setting follows
+  if (settings?.sitePayments && !granted) await chrome.storage.local.set({ settings: { ...settings, sitePayments: false } });
+}
+chrome.permissions.onAdded.addListener(syncSiteScripts);
+chrome.permissions.onRemoved.addListener(syncSiteScripts);
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (msg?.type !== 'site-payments' || sender.id !== chrome.runtime.id) return;
+  syncSiteScripts().then(() => respond(true), () => respond(false));
+  return true;   // answers once the scripts are (un)registered
+});
 chrome.runtime.onInstalled.addListener(setUp);
 chrome.runtime.onStartup.addListener(setUp);
 

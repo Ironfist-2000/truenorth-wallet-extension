@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TrueNorth Wallet",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A NORTH wallet: 12 recovery words, payments signed on your device. Balances from the tnexplore.com explorer.",
   "action": {
     "default_popup": "popup.html",
@@ -10,11 +10,7 @@
   },
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "background": { "service_worker": "background.js", "type": "module" },
-  "content_scripts": [
-    { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["provider.js"], "world": "MAIN", "run_at": "document_start", "all_frames": true },
-    { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["bridge.js"], "run_at": "document_start", "all_frames": true }
-  ],
-  "permissions": ["storage", "alarms", "notifications"],
+  "permissions": ["storage", "alarms", "notifications", "scripting"],
   "host_permissions": ["__EXPLORER__/*"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "minimum_chrome_version": "116"

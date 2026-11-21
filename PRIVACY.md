@@ -1,6 +1,6 @@
 # Privacy policy: TrueNorth Wallet (Chrome extension)
 
-Last updated: 20 November 2026
+Last updated: 21 November 2026
 
 TrueNorth Wallet is a wallet for NORTH (TrueNorth) that runs in your browser. It has no accounts, no
 analytics and no tracking. This page says what it keeps, what it sends, and to whom.
@@ -42,9 +42,11 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 
 ## Websites
 
-- **What a website can see**: that the extension is installed. It adds `window.truenorth` to web pages
-  so shops can ask for payments, and any page can check whether it is there (as with other browser
-  wallets). Websites learn nothing else: not your addresses, balances or wallets.
+- **Website payments are off unless you turn them on** (Settings → Websites). While they're off, no script
+  of the extension runs on any website, and websites can't tell it's installed.
+- **When they're on**, the extension adds `window.truenorth` to web pages so shops can ask for payments,
+  and watches for clicks on payment links. Any page can then see that it's installed (as with other
+  browser wallets). Websites learn nothing else: not your addresses, balances or wallets.
 - **When a website asks for a payment**, the extension opens its own window showing the site, the amount
   and the recipient. Nothing is sent unless you click Pay. If you do, the site receives only the payment's
   transaction id; if you don't, it is told you declined.
@@ -63,9 +65,11 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 - **notifications**: to tell you when NORTH arrives (can be turned off in Settings).
 - **tnexplore.com**: to read balances and send payments, as above.
 - **A server you choose** (optional, asked for only when you choose it in Settings): the same, through that server.
-- **Read and change data on all websites**: so that any shop's "Pay with NORTH" button can open the
-  extension. On web pages it only adds `window.truenorth` and watches for clicks on payment links; it
-  doesn't read or send anything else from the pages you visit.
+- **scripting**: to add the website-payments scripts to pages, only while website payments are on.
+- **Read and change data on all websites** (optional, asked for only when you turn website payments on, and
+  removed when you turn them off): so that any shop's "Pay with NORTH" button can open the extension. On web
+  pages it only adds `window.truenorth` and watches for clicks on payment links; it doesn't read or send
+  anything else from the pages you visit.
 
 ## Changes and contact
 

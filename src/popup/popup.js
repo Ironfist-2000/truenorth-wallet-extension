@@ -8,6 +8,7 @@ import { masterKeyFromCore } from '../lib/coreimport.js';
 import { startSession, sessionSecrets, addToSession, removeFromSession, touchSession, lockNow } from '../session.js';
 import { NAME, REGTEST, NET, AUTO_LOCK_MINUTES } from '../config.js';
 import { DEFAULT_SERVER, serverUrl, serverOrigin } from '../lib/server.js';
+import { SITE_ORIGINS } from '../lib/sitepay.js';
 
 let explorer = DEFAULT_SERVER;   // for transaction links; the server chosen in Settings
 const loadServer = async () => {
@@ -923,6 +924,8 @@ async function resetSettings() {
   q('[data-autolock-select]').value = String(settings.autoLockMinutes);
   q('[data-notify]').checked = settings.notify;
   q('[data-whole]').checked = settings.wholeAddresses;
+  q('[data-sitepay]').checked = settings.sitePayments && await chrome.permissions.contains({ origins: SITE_ORIGINS });
+  q('[data-sitepay-note]').hidden = true;
   for (const k of ['old', 'new', 'new2']) q(`[data-cp-${k}]`).value = '';
   error('[data-cp-error]');
   q('[data-cp-done]').hidden = true;
@@ -1073,3 +1076,33 @@ async function useServer(origin) {
   q('[data-server-done]').hidden = false;
   if (wallet) reload();
 }
+
+// ---- website payments: opt-in, with Chrome's permission
+
+const sitePayNote = (text) => { q('[data-sitepay-note]').textContent = text; q('[data-sitepay-note]').hidden = !text; };
+q('[data-sitepay]').addEventListener('change', (e) => {
+  const box = e.target;
+  sitePayNote('');
+  if (box.checked) {
+    // asked straight from the click: Chrome only shows its permission prompt for a user action
+    chrome.permissions.request({ origins: SITE_ORIGINS }).then(async (granted) => {
+      if (!granted) { box.checked = false; return sitePayNote('Website payments stay off: Chrome\'s access wasn\'t granted.'); }
+      await W.setSettings({ sitePayments: true });
+      await chrome.runtime.sendMessage({ type: 'site-payments' }).catch(() => {});
+      sitePayNote('On. Reload any open shop page for its Pay with NORTH button to reach the wallet.');
+    }, () => { box.checked = false; });
+  } else {
+    (async () => {
+      await W.setSettings({ sitePayments: false });
+      await chrome.runtime.sendMessage({ type: 'site-payments' }).catch(() => {});
+      await chrome.permissions.remove({ origins: SITE_ORIGINS }).catch(() => {});
+      // a server chosen in Settings may have been reachable only through that access
+      const { server } = await W.getSettings();
+      if (server && !(await chrome.permissions.contains({ origins: [`${server}/*`] }))) {
+        await useServer('');
+        return sitePayNote(`Off. ${new URL(server).host} was reachable only through the website access, so balances come from the default server again; choose it under Server to allow it on its own.`);
+      }
+      sitePayNote('Off. No script of the extension runs on websites now.');
+    })();
+  }
+});
