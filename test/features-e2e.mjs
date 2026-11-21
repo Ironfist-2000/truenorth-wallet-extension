@@ -136,7 +136,7 @@ for (let i = 0; i < 30 && !finalStatus.startsWith('Final'); i++) {
   if (clicked && await p.waitForSelector('[data-view="tx"]:not([hidden])', { timeout: 10000 }).then(() => true, () => false)) finalStatus = await p.textContent('[data-tx-status]');
   if (!finalStatus.startsWith('Final')) await sleep(3000);
 }
-ok('73+ confirmations: Final', /^Final \(73\+ confirmations\): it can no longer be undone$/.test(finalStatus), finalStatus);
+ok('73+ confirmations: Final', /^Final \(73\+ confirmations\)$/.test(finalStatus), finalStatus);
 await p.click('[data-view="tx"] [data-to="open"]');
 
 // ---- known address: no warning; picker
