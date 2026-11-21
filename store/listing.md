@@ -47,7 +47,8 @@ Fake wallet extensions are a common way to lose coins. Check that this listing's
 Source code and privacy policy: https://github.com/Ironfist-2000/truenorth-wallet-extension
 ```
 
-**Official URL / homepage:** https://github.com/Ironfist-2000/truenorth-wallet-extension
+**Official URL:** none. (It only accepts a site verified in Google Search Console, which github.com can't be.)
+**Homepage URL:** https://github.com/Ironfist-2000/truenorth-wallet-extension
 **Support URL:** https://github.com/Ironfist-2000/truenorth-wallet-extension/issues
 
 ## Privacy practices tab
