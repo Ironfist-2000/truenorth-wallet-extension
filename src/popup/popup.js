@@ -772,6 +772,19 @@ let shown = null;   // the pending record shown, for Speed up
 let bumpPlan = null, bumpRate = null;
 const when = (t) => new Date(t * 1000).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+// TrueNorth nodes refuse a reorganisation that would undo more than 72 blocks (max_reorg_depth), so a
+// transaction 73 blocks deep can't be undone on any running node: final. Mined rewards also need 100 blocks
+// before they can be spent.
+const FINAL_AT = 73, MATURE_AT = 100;
+function confirmedStatus({ confirmations: n, coinbase }) {
+  if (typeof n !== 'number') return 'Confirmed';
+  const count = `${n} confirmation${n === 1 ? '' : 's'}`;
+  const inAbout = (blocks) => { const m = blocks * 2; return m < 60 ? `${m} minutes` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+  const final = n >= FINAL_AT ? 'final' : `final in about ${inAbout(FINAL_AT - n)}`;
+  if (coinbase && n < MATURE_AT) return `Mined (${count}): ${final}, spendable in about ${inAbout(MATURE_AT - n)}`;
+  return n >= FINAL_AT ? `Final (${count}): it can no longer be undone` : `Confirmed (${count}): ${final}`;
+}
+
 async function showTx({ pending, confirmed, rec }) {
   shown = pending || null;
   bumpPlan = null;
@@ -787,7 +800,7 @@ async function showTx({ pending, confirmed, rec }) {
     const incoming = confirmed.delta >= 0n;
     q('[data-tx-title]').textContent = confirmed.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent';
     q('[data-tx-amount]').textContent = `${incoming ? '+' : '−'}${fmt(incoming ? confirmed.delta : -confirmed.delta)} NORTH`;
-    q('[data-tx-status]').textContent = `Confirmed (${confirmed.confirmations ?? '?'} confirmation${confirmed.confirmations === 1 ? '' : 's'})`;
+    q('[data-tx-status]').textContent = confirmedStatus(confirmed);
     q('[data-tx-date]').textContent = when(confirmed.time);
   }
   for (const k of ['to', 'fee']) { q(`[data-tx-${k}]`).hidden = !r; q(`[data-tx-${k}-label]`).hidden = !r; }

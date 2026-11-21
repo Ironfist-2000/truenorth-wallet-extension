@@ -119,6 +119,24 @@ const sentRow = (await p.$$('[data-history] li')).length ? await p.$('[data-hist
 if (sentRow) await sentRow.click();
 await p.waitForSelector('[data-view="tx"]:not([hidden])', { timeout: 10000 }).catch(() => {});
 ok('confirmed details: status, recipient and fee', (await p.textContent('[data-tx-status]')).startsWith('Confirmed') && (await p.textContent('[data-tx-to]')).includes('Coffee shop'));
+ok('confirmed details: says when it becomes final', /final in about/.test(await p.textContent('[data-tx-status]')), await p.textContent('[data-tx-status]'));
+await p.click('[data-view="tx"] [data-to="open"]');
+// 73 blocks deep: past the 72-block reorganisation limit, so final
+mine(73);
+await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+await p.click('[data-tab="history"]');
+await p.waitForFunction(() => [...document.querySelectorAll('[data-history] li')].some((l) => l.textContent.includes('Sent')), null, { timeout: 60000 }).catch(() => {});
+let finalStatus = '';
+for (let i = 0; i < 30 && !finalStatus.startsWith('Final'); i++) {
+  // the explorer indexes the new blocks within seconds; the history then reports the new depth
+  await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+  await p.click('[data-tab="history"]');
+  // a locator finds the row again at click time: the list redraws as it loads
+  const clicked = await p.locator('[data-history] li', { hasText: 'Sent' }).first().click({ timeout: 30000 }).then(() => true, () => false);
+  if (clicked && await p.waitForSelector('[data-view="tx"]:not([hidden])', { timeout: 10000 }).then(() => true, () => false)) finalStatus = await p.textContent('[data-tx-status]');
+  if (!finalStatus.startsWith('Final')) await sleep(3000);
+}
+ok('73+ confirmations: Final', /^Final \(\d+ confirmations\): it can no longer be undone$/.test(finalStatus), finalStatus);
 await p.click('[data-view="tx"] [data-to="open"]');
 
 // ---- known address: no warning; picker
