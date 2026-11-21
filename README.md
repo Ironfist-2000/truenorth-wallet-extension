@@ -8,8 +8,8 @@
 
 Fake wallet extensions are a common way to lose coins. The only genuine listing is:
 
-- Chrome Web Store: *(link added when the listing is published)*
-- Extension ID: *(added when the listing is published)*
+- Chrome Web Store: https://chromewebstore.google.com/detail/truenorth-wallet/bkoohcaiklcmlabjgfjlamcoijjmkigi
+- Extension ID: `bkoohcaiklcmlabjgfjlamcoijjmkigi`
 
 Check that the listing you install has this ID (it's in the address of the store page, and in
 `chrome://extensions` with Developer mode on). Any other "TrueNorth Wallet" is not this one.
