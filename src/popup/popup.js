@@ -782,7 +782,7 @@ function confirmedStatus({ confirmations: n, coinbase }) {
   const inAbout = (blocks) => { const m = blocks * 2; return m < 60 ? `${m} minutes` : `${Math.floor(m / 60)} h ${m % 60} min`; };
   const final = n >= FINAL_AT ? 'final' : `final in about ${inAbout(FINAL_AT - n)}`;
   if (coinbase && n < MATURE_AT) return `Mined (${count}): ${final}, spendable in about ${inAbout(MATURE_AT - n)}`;
-  return n >= FINAL_AT ? `Final (${count}): it can no longer be undone` : `Confirmed (${count}): ${final}`;
+  return n >= FINAL_AT ? `Final (${FINAL_AT}+ confirmations): it can no longer be undone` : `Confirmed (${count}): ${final}`;
 }
 
 async function showTx({ pending, confirmed, rec }) {
