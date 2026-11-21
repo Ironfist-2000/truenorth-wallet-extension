@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TrueNorth Wallet",
-  "version": "0.1.1",
-  "description": "A NORTH wallet: 12 recovery words, payments signed on your device. Balances from the tnexplore.com explorer.",
+  "version": "0.1.2",
+  "description": "A self-custody NORTH wallet: keys stay on your device, payments are signed locally. Open source.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "TrueNorth Wallet",

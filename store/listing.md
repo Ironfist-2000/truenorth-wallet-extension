@@ -8,7 +8,7 @@ folder (`screenshot-*.png`, `promo-small.png`); the icon is `src/icons/128.png`.
 **Name** (from the manifest): TrueNorth Wallet
 
 **Summary** (from the manifest, max 132 characters):
-A NORTH wallet: 12 recovery words, payments signed on your device. Balances from the tnexplore.com explorer.
+A self-custody NORTH wallet: keys stay on your device, payments are signed locally. Open source.
 
 **Category:** Tools
 
