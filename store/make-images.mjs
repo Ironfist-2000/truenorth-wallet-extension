@@ -142,5 +142,16 @@ await pg.setContent(`<style>${css} .tile { width: 440px; height: 280px; display:
   <div class="tile"><img src="data:image/webp;base64,${leaf}"><div><b>TrueNorth<br>Wallet</b><span>Your NORTH. Your keys.</span></div></div>`);
 await pg.waitForTimeout(150);
 writeFileSync('store/promo-small.png', await pg.screenshot());
+// marquee (1400x560): the brand on the left, the wallet on the right, little text
+await pg.setViewportSize({ width: 1400, height: 560 });
+await pg.setContent(`<style>${css} .mq { width: 1400px; height: 560px; display: grid; grid-template-columns: 220px 560px 1fr; align-items: center; gap: 36px; padding: 0 70px;
+  background: radial-gradient(circle at 75% 50%, #2c2922 0%, #1b1a17 55%, #121110 100%); font-family: Plex; color: #f3f1ea; overflow: hidden; }
+  .mq > img { width: 220px; } .mq b { display: block; font: 600 60px/1.1 Plex; } .mq span { display: block; margin-top: 18px; font: 600 26px Plex; color: #e5b53e; }
+  .mq .shot { justify-self: end; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(229,181,62,.25); }
+  .mq .shot img { display: block; height: 480px; }</style>
+  <div class="mq"><img src="data:image/webp;base64,${leaf}"><div><b>TrueNorth<br>Wallet</b><span>Your NORTH. Your keys.</span></div>
+  <div class="shot"><img src="data:image/png;base64,${b64(shots.activity)}"></div></div>`);
+await pg.waitForTimeout(150);
+writeFileSync('store/marquee.png', await pg.screenshot());
 await b.close();
-console.log('wrote store/screenshot-1..5-*.png and store/promo-small.png');
+console.log('wrote store/screenshot-1..5-*.png, store/promo-small.png and store/marquee.png');

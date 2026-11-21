@@ -1,7 +1,7 @@
 # Chrome Web Store listing: TrueNorth Wallet
 
 Everything to paste into the Chrome Web Store Developer Dashboard, field by field. Images are in this
-folder (`screenshot-*.png`, `promo-small.png`); the icon is `src/icons/128.png`.
+folder (`screenshot-*.png`, `promo-small.png`, `marquee.png`); the icon is `src/icons/128.png`.
 
 ## Store listing tab
 
@@ -17,33 +17,22 @@ A self-custody NORTH wallet: keys stay on your device, payments are signed local
 **Description:**
 
 ```text
-TrueNorth Wallet keeps NORTH, the coin of the TrueNorth network, in your browser toolbar.
+TrueNorth Wallet keeps NORTH, the coin of the TrueNorth network, in your browser toolbar. Your keys are created and encrypted on your device, and every payment is signed there: only public addresses and signed payments ever leave your computer.
 
-Independent and community-built: TrueNorth Wallet is not made by the TrueNorth Core developers. It is open source (MIT) and has been reviewed for security by its developers, but not yet independently audited, so start with small amounts.
+Independent and community-built: not made by the TrueNorth Core developers. Open source (MIT), reviewed for security by its developers but not yet independently audited, so start with small amounts.
 
-YOUR KEYS STAY ON YOUR DEVICE
-• A wallet is 12 recovery words, created and kept on your computer.
-• Each wallet is encrypted with your password (PBKDF2-SHA-256, 600,000 rounds, then AES-GCM).
-• Payments are built and signed inside the extension. Only public addresses and signed payments ever leave your device.
-• Nobody, including the developer, can recover a wallet for you: write your words down, or save them to a file and keep it offline.
+Main features:
+• 12 recovery words per wallet, encrypted with your password (PBKDF2-SHA-256, then AES-GCM)
+• Send with a slow, normal or fast fee, review before you pay, and speed up a stuck payment
+• Receive to a fresh P2QRH address, with a QR code
+• Several wallets under one password, an address book, and a notice when NORTH arrives
+• Import a TrueNorth Core wallet, or restore one from its 12 words (the same words open the tncoin.xyz web wallet and Northbound)
+• Optional: let shops' "Pay with NORTH" buttons request payments, which you approve in the wallet's own window
+• No accounts, no analytics, no tracking, and a choice of explorer server
 
-EVERYDAY PAYMENTS
-• Receive to a fresh P2QRH address each time, with a QR code.
-• Send with a slow, normal or fast fee, review before you pay, and speed up a payment that's stuck.
-• Address book, activity with pending payments, and a notice when NORTH arrives.
-• Several wallets under one password, each with its own name.
-• Import a TrueNorth Core wallet, or restore one from its 12 words. The same words open the wallet at tncoin.xyz and in Northbound.
+Nobody, including the developer, can recover a wallet for you: write your words down, or save them to a file kept offline.
 
-PAY ON WEBSITES (turn on in Settings)
-• Off by default: until you turn it on, the extension doesn't touch any website, and websites can't tell it's installed.
-• Shops can show a "Pay with NORTH" button. The extension opens its own window with the shop, the amount and the address, and nothing is sent unless you click Pay.
-• Websites can't see your addresses, balances or wallets.
-
-PRIVACY
-• No accounts, no analytics, no tracking.
-• Balances and payments go through tnexplore.com, the community TrueNorth explorer, or a server of your choice in Settings.
-
-Fake wallet extensions are a common way to lose coins. Check that this listing's ID matches the one in the project's source repository before installing.
+Fake wallet extensions are a common way to lose coins. Check that this listing's ID matches the one in the source repository before installing.
 
 Source code and privacy policy: https://github.com/Ironfist-2000/truenorth-wallet-extension
 ```
