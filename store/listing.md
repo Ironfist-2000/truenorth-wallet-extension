@@ -68,7 +68,7 @@ Then certify all three:
 - I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
 - I do not use or transfer user data to determine creditworthiness or for lending purposes.
 
-**Privacy policy URL:** https://github.com/Ironfist-2000/truenorth-wallet-extension/blob/main/PRIVACY.md
+**Privacy policy URL:** https://www.tncoin.xyz/wallet-extension/privacy/ (a page the project controls, independent of any code-hosting account; the same text as PRIVACY.md)
 
 ## Distribution tab
 
