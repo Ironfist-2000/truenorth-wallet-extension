@@ -38,8 +38,8 @@ Source code and privacy policy: https://github.com/Ironfist-2000/truenorth-walle
 ```
 
 **Official URL:** none. (It only accepts a site verified in Google Search Console, which github.com can't be.)
-**Homepage URL:** https://github.com/Ironfist-2000/truenorth-wallet-extension
-**Support URL:** https://github.com/Ironfist-2000/truenorth-wallet-extension/issues
+**Homepage URL:** https://gitlab.com/ironfist-2000/truenorth-wallet-extension
+**Support URL:** https://gitlab.com/ironfist-2000/truenorth-wallet-extension/-/issues (reading needs no account; reporting needs a free GitLab account, or use the contact email in the privacy policy)
 
 ## Privacy practices tab
 
