@@ -165,8 +165,9 @@ body.approve main { display: grid; align-content: start; gap: 12px; }
 .wallet-list .wname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wallet-list .wmeta { font: 500 11.5px var(--mono); color: var(--muted); }
 .wallet-list .badge { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--gold-ink); border: 1px solid var(--gold); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
-.wallet-list form { display: flex; gap: 6px; }
-.wallet-list form input { padding: 7px 9px; font: 500 13px var(--body); }
+/* The rename form replaces a row's contents, so it spans all three of the row's columns. */
+.wallet-list form { grid-column: 1 / -1; display: flex; gap: 6px; }
+.wallet-list form input { flex: 1; padding: 7px 9px; font: 500 13px var(--body); }
 .wallet-list form .btn { width: auto; min-height: 34px; padding: 6px 12px; }
 .from { display: flex; align-items: center; gap: 8px; }
 .from select { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 600 13px var(--body); }
