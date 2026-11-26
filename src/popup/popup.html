@@ -230,7 +230,7 @@
         <div class="card center" data-sent hidden>
           <span class="done-mark"><svg class="ic"><use href="#i-check" /></svg></span>
           <p class="strong">Sent</p>
-          <p class="small">Transaction <a data-sent-link target="_blank" rel="noopener"></a></p>
+          <p class="small">Transaction <a data-sent-link target="_blank" rel="noopener"></a> <button class="icon txcopy" type="button" data-sent-copy title="Copy the full transaction ID" aria-label="Copy the full transaction ID"><svg class="ic sm" data-copy-off aria-hidden="true"><use href="#i-copy" /></svg><svg class="ic sm" data-copy-on aria-hidden="true" hidden><use href="#i-check" /></svg></button></p>
           <p class="muted small" data-sent-status></p>
           <form class="inline-form" data-save-contact hidden>
             <input type="text" data-contact-name maxlength="40" placeholder="Name for this address" aria-label="Contact name" />
@@ -255,7 +255,7 @@
           <dt>Date</dt><dd data-tx-date></dd>
           <dt data-tx-to-label>To</dt><dd class="mono small" data-tx-to></dd>
           <dt data-tx-fee-label>Network fee</dt><dd data-tx-fee></dd>
-          <dt>Transaction</dt><dd><a class="mono small" data-tx-link target="_blank" rel="noopener"></a></dd>
+          <dt>Transaction</dt><dd><a class="mono small" data-tx-link target="_blank" rel="noopener"></a> <button class="icon txcopy" type="button" data-tx-copy title="Copy the full transaction ID" aria-label="Copy the full transaction ID"><svg class="ic sm" data-copy-off aria-hidden="true"><use href="#i-copy" /></svg><svg class="ic sm" data-copy-on aria-hidden="true" hidden><use href="#i-check" /></svg></button></dd>
         </dl>
       </div>
       <div class="card" data-bump-box hidden>

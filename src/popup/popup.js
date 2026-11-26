@@ -473,6 +473,24 @@ async function copyAddress(icon, done, label) {
   }, 1500);
 }
 q('[data-copy]').addEventListener('click', () => copyAddress('[data-copy-icon]', '[data-copied-icon]', '[data-copy-label]'));
+
+// The transaction ID is shown shortened; these buttons copy all 64 characters (wallets and the bounty
+// board ask for the whole ID). The ID is kept on the button when the link is filled in.
+for (const k of ['sent', 'tx']) {
+  const button = q(`[data-${k}-copy]`);
+  button.addEventListener('click', async () => {
+    if (!button.dataset.txid) return;
+    try { await navigator.clipboard.writeText(button.dataset.txid); } catch { return; /* clipboard blocked */ }
+    button.querySelector('[data-copy-off]').toggleAttribute('hidden', true);
+    button.querySelector('[data-copy-on]').toggleAttribute('hidden', false);
+    button.title = 'Copied';
+    setTimeout(() => {
+      button.querySelector('[data-copy-off]').toggleAttribute('hidden', false);
+      button.querySelector('[data-copy-on]').toggleAttribute('hidden', true);
+      button.title = 'Copy the full transaction ID';
+    }, 1500);
+  });
+}
 q('[data-head-copy]').addEventListener('click', () => copyAddress('[data-head-copy-icon]', '[data-head-copied-icon]'));
 
 // ---------------------------------------------------------------- tabs
@@ -633,6 +651,7 @@ q('[data-confirm]').addEventListener('click', async () => {
     const link = q('[data-sent-link]');
     link.href = `${explorer}/tx/${id}`;
     link.textContent = `${id.slice(0, 16)}…`;
+    q('[data-sent-copy]').dataset.txid = id;
     follow(id);
     reload();
   } catch (e) {
@@ -812,6 +831,7 @@ async function showTx({ pending, confirmed, rec }) {
   }
   q('[data-tx-link]').href = `${explorer}/tx/${id}`;
   q('[data-tx-link]').textContent = `${id.slice(0, 16)}…`;
+  q('[data-tx-copy]').dataset.txid = id;
   q('[data-bump-box]').hidden = !pending;
   show('tx');
   if (pending) prepareBumpView();
