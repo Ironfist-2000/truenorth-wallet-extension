@@ -365,9 +365,11 @@ export async function refresh(wallet) {
       const ins = r.inputs.map((i) => `${i.txid}:${i.vout}`);
       if (!ins.some((c) => out.has(c) || own.has(c))) continue;   // confirmed (or dropped by the network)
       r.inputs.forEach((i, k) => { if (out.delete(ins[k])) balance.sending -= BigInt(i.amount); own.delete(ins[k]); });
-      balance.sent += BigInt(r.amount);
+      // A payment to one of this wallet's own addresses (moving coins, e.g. with Max) isn't sent anywhere:
+      // its output is the wallet's at once, like change.
+      if (!keyByScript.has(r.outputs[0]?.script)) balance.sent += BigInt(r.amount);
       r.outputs.forEach((o, vout) => {
-        const key = vout > 0 && keyByScript.get(o.script);
+        const key = keyByScript.get(o.script);
         if (key) own.set(`${r.txid}:${vout}`, { txid: r.txid, vout, amount: BigInt(o.amount), script: hexToBytes(o.script), key, unconfirmed: true });
       });
     }
@@ -466,6 +468,11 @@ export async function recordOutgoing(walletId, plan, id, to, rate) {
   };
   await saveOutgoing(walletId, [rec, ...(await outgoing(walletId)).filter((r) => r.txid !== id)]);
   return rec;
+}
+
+// Is a recorded payment to one of this wallet's own addresses?
+export function toSelf(wallet, rec) {
+  return Boolean(rec && wallet?.keys?.has(rec.to));
 }
 
 export async function updateOutgoing(walletId, id, patch) {

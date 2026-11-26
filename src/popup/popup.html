@@ -31,7 +31,7 @@
     <span class="net" data-net hidden>regtest</span>
     <div class="account" data-when-open hidden>
       <button class="account-name" type="button" data-to="wallets" title="Your wallets"><span data-name>Wallet</span> <svg class="ic sm"><use href="#i-chevron" /></svg></button>
-      <button class="account-addr mono" type="button" data-head-copy title="Copy your receive address"><span data-head-address>…</span>
+      <button class="account-addr mono" type="button" data-head-copy title="Copy your receive address" disabled><span data-head-address>…</span>
         <svg class="ic sm" data-head-copy-icon aria-hidden="true"><use href="#i-copy" /></svg>
         <svg class="ic sm" data-head-copied-icon aria-hidden="true" hidden><use href="#i-check" /></svg></button>
     </div>
@@ -97,10 +97,10 @@
 
     <section class="flow" data-view="restore" hidden>
       <h1>Restore a wallet</h1>
-      <p class="muted">Your 12 words, in order, separated by spaces. They also open this wallet in the tncoin.xyz web wallet and Northbound.</p>
-      <p class="warn" data-restore-replaces hidden>This replaces the wallet saved in this browser. Only continue if you have that wallet's 12 words (or it's the same wallet).</p>
+      <p class="muted">Your recovery words (usually 12), in order, separated by spaces, or the file the wallet saved. They also open this wallet in the tncoin.xyz web wallet and Northbound.</p>
+      <p class="warn" data-restore-replaces hidden>This replaces the wallet saved in this browser. Only continue if you have that wallet's recovery words (or it's the same wallet).</p>
       <textarea data-restore-words rows="4" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="word1 word2 word3 … (or paste your saved file)"></textarea>
-      <p class="error" data-restore-error hidden>These aren't 12 valid recovery words. Check the spelling and order.</p>
+      <p class="error" data-restore-error hidden>These aren't valid recovery words. Check the spelling, the order, and that none are missing.</p>
       <div class="actions">
         <button class="btn primary" type="button" data-restore>Continue</button>
         <button class="btn ghost" type="button" data-to="welcome">Cancel</button>
@@ -178,7 +178,7 @@
         <div class="card center">
           <div class="qr" data-qr></div>
           <code class="address" data-address></code>
-          <button class="btn small" type="button" data-copy>
+          <button class="btn small" type="button" data-copy disabled>
             <svg class="ic sm" data-copy-icon aria-hidden="true"><use href="#i-copy" /></svg>
             <svg class="ic sm" data-copied-icon aria-hidden="true" hidden><use href="#i-check" /></svg>
             <span data-copy-label>Copy address</span>
@@ -243,6 +243,7 @@
       <div class="pane" data-pane="history">
         <ul class="activity" data-history></ul>
         <p class="muted small center-text" data-history-empty hidden>No transactions yet. Receive some NORTH to get started.</p>
+        <p class="error small center-text" data-history-error hidden></p>
       </div>
     </section>
 
@@ -273,7 +274,7 @@
       <p class="muted small" data-settings-for></p>
       <div class="card">
         <h2 data-backup-title>Recovery words</h2>
-        <p class="muted small" data-backup-note>Your 12 words are the only backup of this wallet.</p>
+        <p class="muted small" data-backup-note>Your recovery words are the only backup of this wallet.</p>
         <div class="stack" data-show-box>
           <input type="password" data-show-pw autocomplete="current-password" placeholder="Password" aria-label="Password" />
           <p class="error" data-show-error hidden>Wrong password.</p>
@@ -343,8 +344,8 @@
       </div>
       <div class="card">
         <h2>Remove this wallet</h2>
-        <p class="muted small" data-forget-note>Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.</p>
-        <label class="check"><input type="checkbox" data-forget-sure /> <span data-forget-check>I have my 12 words written down</span></label>
+        <p class="muted small" data-forget-note>Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your recovery words bring it back here or in any compatible wallet.</p>
+        <label class="check"><input type="checkbox" data-forget-sure /> <span data-forget-check>I have my recovery words written down</span></label>
         <input type="password" data-forget-pw autocomplete="current-password" placeholder="Password" aria-label="Password" />
         <p class="error" data-forget-error hidden>Wrong password.</p>
         <button class="btn danger" type="button" data-forget disabled>Remove the wallet from this browser</button>

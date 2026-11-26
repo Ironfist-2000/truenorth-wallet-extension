@@ -152,7 +152,7 @@ function saveWordsFile(words, walletName = null) {
     '',
     ...words.split(' ').map((w, i) => `${String(i + 1).padStart(2, ' ')}. ${w}`),
     '',
-    'These 12 words are the wallet. Anyone who has them can take its NORTH.',
+    `These ${words.split(' ').length} words are the wallet. Anyone who has them can take its NORTH.`,
     'Keep this file offline (for example on a USB stick), not in email or cloud storage,',
     'and keep a copy on paper too. Nobody can recover the words for you.',
   ]);
@@ -160,15 +160,16 @@ function saveWordsFile(words, walletName = null) {
 
 q('[data-save-words]').addEventListener('click', () => { if (pendingWords) saveWordsFile(pendingWords); });
 
-// The 12 words from whatever was pasted: plain words, or numbered ("1. abandon", one per line or
-// in a row, in any order) as in the saved file, whose other lines are then ignored.
+// The recovery words from whatever was pasted: plain words, or numbered ("1. abandon", one per line
+// or in a row, in any order) as in the saved file, whose other lines are then ignored. A numbered list
+// is read in full: 12 words (this wallet's own), or 15 to 24 (a phrase restored from another wallet).
+const PHRASE_LENGTHS = [24, 21, 18, 15, 12];
 function wordsFromText(text) {
   const numbered = [...String(text).matchAll(/(?:^|\s)(\d{1,2})[.)]\s*([A-Za-z]+)/g)];
   if (numbered.length >= 12) {
     const byNumber = new Map(numbered.map((m) => [Number(m[1]), m[2]]));
-    if ([...Array(12).keys()].every((i) => byNumber.has(i + 1))) {
-      return normalizeWords([...Array(12).keys()].map((i) => byNumber.get(i + 1)).join(' '));
-    }
+    const n = PHRASE_LENGTHS.find((len) => [...Array(len).keys()].every((i) => byNumber.has(i + 1)));
+    if (n) return normalizeWords([...Array(n).keys()].map((i) => byNumber.get(i + 1)).join(' '));
   }
   return normalizeWords(text);
 }
@@ -206,7 +207,7 @@ q('[data-check]').addEventListener('click', () => {
 
 q('[data-restore]').addEventListener('click', () => {
   const words = wordsFromText(q('[data-restore-words]').value);
-  if (!wordsAreValid(words)) return error('[data-restore-error]', "These aren't 12 valid recovery words. Check the spelling and order.");
+  if (!wordsAreValid(words)) return error('[data-restore-error]', "These aren't valid recovery words. Check the spelling, the order, and that none are missing.");
   error('[data-restore-error]');
   q('[data-restore-words]').value = '';
   pending = { kind: 'words', secret: words };
@@ -307,9 +308,16 @@ q('[data-lock]').addEventListener('click', async () => {
   show('locked');
 });
 
+// The copy-address buttons work only while a receive address is known (not before the first load,
+// nor while the explorer can't be reached).
+function setCopyEnabled() {
+  for (const sel of ['[data-copy]', '[data-head-copy]']) q(sel).disabled = !state?.receive;
+}
+
 function closeWallet() {
   wallet = state = plan = null;
   session++;
+  setCopyEnabled();
   q('[data-address]').textContent = '';
   q('[data-head-address]').textContent = '…';
   q('[data-qr]').replaceChildren();
@@ -350,7 +358,7 @@ function showReminder(w) {
   if (box.hidden) return;
   q('[data-reminder-text]').textContent = w.kind === 'core'
     ? 'This wallet came from TrueNorth Core, so it has no recovery words. Save its private key (Settings) or keep your Core wallet file backed up: your password can\'t bring it back.'
-    : 'Make sure you have its 12 recovery words saved or written down. Your password can\'t bring the wallet back if you forget it or lose this browser.';
+    : 'Make sure you have its recovery words saved or written down. Your password can\'t bring the wallet back if you forget it or lose this browser.';
 }
 
 async function markBackedUp() {
@@ -436,9 +444,10 @@ async function reloadOnce() {
     if (mine !== session) return;
     state = s;
   } catch (e) {
-    if (mine === session) q('[data-pending]').textContent = String(e.message || e);
+    if (mine === session) { q('[data-pending]').textContent = String(e.message || e); setCopyEnabled(); }
     return;
   }
+  setCopyEnabled();
   const b = state.balance;
   q('[data-spendable]').textContent = fmt(b.spendable);   // includes change from your own payments, spendable at once
   const parts = [];
@@ -557,6 +566,12 @@ q('[data-to-address]').addEventListener('input', showToName);
 q('[data-contacts-toggle]').addEventListener('click', async () => {
   const list = q('[data-contacts-pick]');
   if (!list.hidden) { list.hidden = true; return; }
+  await renderPicker();
+  list.hidden = false;
+});
+
+async function renderPicker() {
+  const list = q('[data-contacts-pick]');
   await loadContacts();
   list.replaceChildren(...(contacts.length ? contacts.map((c) => {
     const li = document.createElement('li');
@@ -566,7 +581,16 @@ q('[data-contacts-toggle]').addEventListener('click', async () => {
     li.append(b);
     return li;
   }) : [Object.assign(document.createElement('li'), { className: 'muted small', textContent: 'No saved addresses yet. You can save one after sending, or in Settings.' })]));
-  list.hidden = false;
+}
+
+// Another window of the extension (a second popup, or the full-screen view) changed the address book:
+// update the open picker, the "Saved as" label and the Settings list here too.
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.contacts) return;
+  await loadContacts();
+  if (!q('[data-contacts-pick]').hidden) await renderPicker();
+  showToName();
+  if (!q('[data-view="settings"]').hidden) renderContacts();
 });
 
 function resetSend() {
@@ -721,9 +745,16 @@ async function loadHistoryOnce() {
   try {
     list = await W.history(state.used);
   } catch (e) {
+    // Keep what's shown; say why it may be out of date (or empty) instead of a blank list.
+    if (mine === session) {
+      q('[data-history-error]').textContent = `Can't load your activity right now (${String(e.message || e)}). Your balance isn't affected; it will try again.`;
+      q('[data-history-error]').hidden = false;
+      q('[data-history-empty]').hidden = true;
+    }
     return;
   }
   if (mine !== session) return;
+  q('[data-history-error]').hidden = true;
   const mineOut = await W.outgoing(wallet.id);
   if (mine !== session) return;
   const confirmed = new Set(list.map((t) => t.txid));
@@ -743,25 +774,28 @@ async function loadHistoryOnce() {
     const kind = Object.assign(document.createElement('span'), { className: 'kind' });
     kind.append(svg('#i-clock'));
     const what = Object.assign(document.createElement('span'), { className: 'what' });
-    const a = Object.assign(document.createElement('span'), { className: 't', textContent: 'Sending' });
+    const self = W.toSelf(wallet, r);
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: self ? 'To your own address' : 'Sending' });
     a.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'Pending' }));
     const when = Object.assign(document.createElement('span'), { className: 'when', textContent: new Date(r.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
     what.append(a, when);
-    const amount = Object.assign(document.createElement('span'), { className: 'num', textContent: `−${fmt(BigInt(r.amount) + BigInt(r.fee))}` });
+    const amount = Object.assign(document.createElement('span'), { className: 'num', textContent: `−${fmt(self ? BigInt(r.fee) : BigInt(r.amount) + BigInt(r.fee))}` });
     li.append(kind, what, amount);
     li.addEventListener('click', () => showTx({ pending: r }));
     return li;
   });
   q('[data-history]').replaceChildren(...pendingRows, ...list.map((t) => {
     const incoming = t.delta >= 0n;
+    const rec = mineOut.find((r) => r.txid === t.txid);
+    const self = !incoming && W.toSelf(wallet, rec);   // only the fee left the wallet
     const li = document.createElement('li');
-    li.addEventListener('click', () => showTx({ confirmed: t, rec: mineOut.find((r) => r.txid === t.txid) }));
+    li.addEventListener('click', () => showTx({ confirmed: t, rec }));
     if (incoming) li.className = 'in';
     const kind = Object.assign(document.createElement('span'), { className: 'kind' });
     kind.append(svg(t.coinbase ? '#i-mined' : incoming ? '#i-receive' : '#i-send'));
     const what = Object.assign(document.createElement('span'), { className: 'what' });
     // the whole row opens the details (which link to the explorer)
-    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent' });
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : self ? 'To your own address' : 'Sent' });
     const when = Object.assign(document.createElement('span'), { className: 'when' });
     when.textContent = new Date(t.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     what.append(a, when);
@@ -811,15 +845,16 @@ async function showTx({ pending, confirmed, rec }) {
   error('[data-bump-error]');
   const r = pending || rec;
   const id = pending ? pending.txid : confirmed.txid;
+  const self = W.toSelf(wallet, r);
   if (pending) {
-    q('[data-tx-title]').textContent = 'Sending';
-    q('[data-tx-amount]').textContent = `−${fmt(BigInt(r.amount))} NORTH`;
+    q('[data-tx-title]').textContent = self ? 'Moving to your own address' : 'Sending';
+    q('[data-tx-amount]').textContent = self ? `${fmt(BigInt(r.amount))} NORTH` : `−${fmt(BigInt(r.amount))} NORTH`;
     q('[data-tx-status]').textContent = 'Pending: waiting for a block (about 2 minutes)';
     q('[data-tx-date]').textContent = when(r.time);
   } else {
     const incoming = confirmed.delta >= 0n;
-    q('[data-tx-title]').textContent = confirmed.coinbase ? 'Mined' : incoming ? 'Received' : 'Sent';
-    q('[data-tx-amount]').textContent = `${incoming ? '+' : '−'}${fmt(incoming ? confirmed.delta : -confirmed.delta)} NORTH`;
+    q('[data-tx-title]').textContent = confirmed.coinbase ? 'Mined' : incoming ? 'Received' : self ? 'Moved to your own address' : 'Sent';
+    q('[data-tx-amount]').textContent = self && r ? `${fmt(BigInt(r.amount))} NORTH` : `${incoming ? '+' : '−'}${fmt(incoming ? confirmed.delta : -confirmed.delta)} NORTH`;
     q('[data-tx-status]').textContent = confirmedStatus(confirmed);
     q('[data-tx-date]').textContent = when(confirmed.time);
   }
@@ -954,12 +989,12 @@ async function resetSettings() {
   q('[data-backup-title]').textContent = core ? 'Private key' : 'Recovery words';
   q('[data-backup-note]').textContent = core
     ? 'This wallet came from TrueNorth Core, so it has no recovery words. Its backup is its private key (the two descriptors below), or your Core wallet file.'
-    : 'Your 12 words are the only backup of this wallet.';
+    : 'Your recovery words are the only backup of this wallet.';
   q('[data-show-words]').textContent = core ? 'Show my private key' : 'Show my recovery words';
   q('[data-forget-note]').textContent = core
     ? 'Deletes the wallet from this browser. Your NORTH stays on the blockchain and in your Core wallet; its private key brings it back here.'
-    : 'Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your 12 words bring it back here or in any compatible wallet.';
-  q('[data-forget-check]').textContent = core ? 'I have my Core wallet or its private key backed up' : 'I have my 12 words written down';
+    : 'Deletes the wallet from this browser. Your NORTH stays on the blockchain, and your recovery words bring it back here or in any compatible wallet.';
+  q('[data-forget-check]').textContent = core ? 'I have my Core wallet or its private key backed up' : 'I have my recovery words written down';
   q('[data-show-pw]').value = '';
   error('[data-show-error]');
   q('[data-show-box]').hidden = false;
