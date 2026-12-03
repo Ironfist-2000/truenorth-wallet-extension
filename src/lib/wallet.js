@@ -9,10 +9,11 @@ import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
 import { serverUrl } from './server.js';
-import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet } from './records.js';
+import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks } from './records.js';
+import { lockKey, lockScript, lockAddress, lockDescriptor, spendLock } from './lock.js';
 import { release, isTimeLock, LOCKTIME_THRESHOLD } from './scheduled.js';
 
-export { outgoing, scheduled };
+export { outgoing, scheduled, locks };
 
 // Unused addresses in a row before we stop looking: BIP-44's usual 20 for a words wallet; 100 for a
 // Core wallet, which hands out addresses from a 1,000-key pool and can leave long unused runs.
@@ -622,6 +623,114 @@ export async function cancelled(walletId, rec, byTxid = null) {
 }
 
 export { isTimeLock };
+
+// ---------------------------------------------------------------- locked coins (lock.js)
+
+// A date lock is at midnight UTC of the chosen day ('2027-06-01'), so the day alone finds it again.
+export function dayLockTime(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day));
+  if (!m) throw new Error('Choose a date.');
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000;
+}
+
+/**
+ * A payment moving `amount` (miettes, or 'max') into a new lock until `locktime`, ready to review:
+ * { plan, lock } where lock = { index, locktime, address, script }. Confirmed coins only.
+ */
+export async function prepareLock(walletId, wallet, state, amount, rate, locktime) {
+  const used = await locks(walletId);
+  const index = used.reduce((n, l) => Math.max(n, l.index + 1), 0);
+  const key = lockKey(wallet.master, index, NET);
+  const script = lockScript(key.publicKey, locktime);
+  const address = lockAddress(script, NET);
+  const confirmed = { ...state, coins: state.coins.filter((c) => !c.unconfirmed) };
+  const plan = preparePayment(confirmed, address, amount, rate);
+  return { plan, lock: { index, locktime, address, script: bytesToHex(script) } };
+}
+
+// Keeps a lock (public data) once the payment into it has been sent.
+export async function recordLock(walletId, lock, id) {
+  const list = await locks(walletId);
+  await saveLocks(walletId, [{ ...lock, created: Math.floor(Date.now() / 1000), txid: id, status: 'locked' }, ...list.filter((l) => l.address !== lock.address)]);
+}
+
+// Each kept lock with its coins: [{ ...lock, coins: [{ txid, vout, amount }], total }]. A lock still waiting
+// for its first confirmation shows the amount sent into it (from its payment record).
+export async function lockBalances(walletId) {
+  const list = (await locks(walletId)).filter((l) => l.status === 'locked');
+  if (!list.length) return [];
+  const r = await api(`utxos?addresses=${list.map((l) => l.address).join(',')}`);
+  const sent = await outgoing(walletId);
+  return list.map((l) => {
+    const coins = (r.utxos[l.address] || []).filter((u) => !u.spent_in_mempool_by).map((u) => ({ txid: u.txid, vout: u.vout, amount: BigInt(u.amount) }));
+    const total = coins.reduce((n, c) => n + c.amount, 0n);
+    const pending = !coins.length && sent.some((x) => x.txid === l.txid && x.status === 'pending');
+    return { ...l, coins, total: pending ? BigInt(sent.find((x) => x.txid === l.txid).amount) : total, confirming: pending };
+  });
+}
+
+// The chain's height, and whether a lock is open now (its lock time has passed for the next block).
+export function lockIsOpen(lock, tip, nowSeconds = Date.now() / 1000) {
+  return isTimeLock(lock.locktime) ? nowSeconds >= lock.locktime + 3600 : tip >= lock.locktime;
+}
+
+// Moves a lock's coins (lockBalances' coins) to the wallet's receive address. Returns the transaction id.
+export async function unlock(walletId, wallet, state, lock, rate) {
+  const key = lockKey(wallet.master, lock.index, NET);
+  const { tx, fee } = spendLock({ coins: lock.coins, script: hexToBytes(lock.script), locktime: lock.locktime, key, toScript: scriptFromAddress(state.receive, NET), feeRate: rate });
+  let r;
+  try {
+    r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(tx)) }) });
+  } catch (e) {
+    if (/non-final|Locktime requirement/.test(e.message)) throw new Error('The lock hasn\'t passed yet for the network. Try again in a little while.');
+    throw e;
+  }
+  if (r.txid !== txid(tx)) throw new Error('The node returned a different transaction id.');
+  const list = await locks(walletId);
+  const l = list.find((x) => x.address === lock.address);
+  if (l) { l.status = 'unlocked'; l.unlockedBy = r.txid; await saveLocks(walletId, list); }
+  return { txid: r.txid, fee, amount: lock.total - fee };
+}
+
+// Looks for a lock of this wallet with lock time `locktime` among the first 20 lock keys (after restoring
+// the words elsewhere, say). Keeps and returns it if found, else null.
+export async function findLock(walletId, wallet, locktime) {
+  const candidates = Array.from({ length: 20 }, (_, index) => {
+    const script = lockScript(lockKey(wallet.master, index, NET).publicKey, locktime);
+    return { index, locktime, address: lockAddress(script, NET), script: bytesToHex(script) };
+  });
+  const r = await api(`activity?addresses=${candidates.map((c) => c.address).join(',')}`);
+  const hit = candidates.find((c) => r.activity[c.address]?.tx_count > 0);
+  if (!hit) return null;
+  const list = await locks(walletId);
+  if (!list.some((l) => l.address === hit.address)) await saveLocks(walletId, [{ ...hit, created: Math.floor(Date.now() / 1000), txid: null, status: 'locked' }, ...list]);
+  return hit;
+}
+
+// What to keep with a backup to recover a lock without this extension: TrueNorth Core can watch the lock
+// from this descriptor, and spend it once the private key is added (see the lock details file).
+export function lockDetails(wallet, lock) {
+  const key = lockKey(wallet.master, lock.index, NET);
+  const until = isTimeLock(lock.locktime) ? `${new Date(lock.locktime * 1000).toISOString().slice(0, 10)} (midnight UTC; lock time ${lock.locktime})` : `block ${lock.locktime}`;
+  const desc = lockDescriptor(key.publicKey, lock.locktime);
+  return [
+    'TrueNorth Wallet: locked coins',
+    '',
+    `Address:     ${lock.address}`,
+    `Locked until ${until}`,
+    `Lock number: ${lock.index}  (key m/88'/${NET.coin}'/0'/2/${lock.index} of your recovery words)`,
+    '',
+    'To find this lock again: restore your recovery words in TrueNorth Wallet, then Locked coins >',
+    'Find a lock, and enter the date (or block) above.',
+    '',
+    'To watch it in TrueNorth Core (add the checksum with getdescriptorinfo):',
+    `  ${desc}`,
+    'To spend it from Core after the lock, replace the public key with your master private key and the',
+    `path: pk(<xprv>/88h/${NET.coin}h/0h/2/${lock.index}).`,
+    '',
+    'This file holds no private key: on its own it can\'t spend anything.',
+  ].join('\n');
+}
 
 // The chain's current height, as the explorer reports it.
 export async function chainTip(anyAddress) {

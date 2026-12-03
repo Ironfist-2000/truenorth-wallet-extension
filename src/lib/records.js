@@ -3,6 +3,7 @@
 // background worker (scheduled.js), which has no keys.
 const OUTGOING = 'outgoing';
 const SCHEDULED = 'scheduled';
+const LOCKS = 'locks';
 const KEEP = 50;
 
 async function listOf(name, walletId) {
@@ -20,6 +21,9 @@ export const outgoing = (walletId) => listOf(OUTGOING, walletId);
 export const saveOutgoing = (walletId, list) => saveListOf(OUTGOING, walletId, list);
 export const scheduled = (walletId) => listOf(SCHEDULED, walletId);
 export const saveScheduled = (walletId, list) => saveListOf(SCHEDULED, walletId, list);
+// Locks: { index, locktime, address, script, created, txid, status: 'locked' | 'unlocked', unlockedBy }
+export const locks = (walletId) => listOf(LOCKS, walletId);
+export const saveLocks = (walletId, list) => saveListOf(LOCKS, walletId, list);
 
 // Adds (or replaces) a payment record, newest first.
 export async function addOutgoing(walletId, rec) {
@@ -33,9 +37,10 @@ export async function updateScheduled(walletId, id, patch) {
   return r;
 }
 
-// Both lists of a removed wallet go with it: a scheduled payment of a wallet that's gone isn't sent.
+// A removed wallet's records go with it: a scheduled payment of a wallet that's gone isn't sent. (Its locks
+// can be found again from its words and their lock times: wallet.js findLock.)
 export async function forgetWallet(walletId) {
-  for (const name of [OUTGOING, SCHEDULED]) {
+  for (const name of [OUTGOING, SCHEDULED, LOCKS]) {
     const { [name]: all = {} } = await chrome.storage.local.get(name);
     if (walletId in all) { delete all[walletId]; await chrome.storage.local.set({ [name]: all }); }
   }

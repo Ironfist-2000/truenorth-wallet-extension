@@ -443,6 +443,12 @@ async function reloadOnce() {
   try {
     const s = await W.refresh(wallet);
     if (mine !== session) return;
+    // locked coins aren't spendable: shown apart, from the wallet's lock records
+    s.balance.locked = 0n;
+    if ((await W.locks(wallet.id)).some((l) => l.status === 'locked')) {
+      try { s.balance.locked = (await W.lockBalances(wallet.id)).reduce((n, l) => n + l.total, 0n); } catch { /* shown next time */ }
+    }
+    if (mine !== session) return;
     state = s;
   } catch (e) {
     if (mine === session) { q('[data-pending]').textContent = String(e.message || e); setCopyEnabled(); }
@@ -455,6 +461,7 @@ async function reloadOnce() {
   if (b.sent > 0n) parts.push(`Sent ${fmt(b.sent)} NORTH, confirming (about 2 minutes)`);
   if (b.maturing > 0n) parts.push(`${fmt(b.maturing)} maturing (mined coins need 100 blocks)`);
   if (b.scheduled > 0n) parts.push(`${fmt(b.scheduled)} set aside for scheduled payments`);
+  if (b.locked > 0n) parts.push(`${fmt(b.locked)} locked`);
   // coins spent by a payment this extension didn't make (the same words in another wallet): only the coins
   // are known here, not how much of them comes back, so they're left out of the balance until it confirms
   if (b.sending > 0n) parts.push(`A payment from another wallet with the same private key is confirming (${fmt(b.sending)} NORTH in coins)`);
@@ -859,6 +866,7 @@ async function loadHistoryOnce() {
   q('[data-history-error]').hidden = true;
   const mineOut = await W.outgoing(wallet.id);
   const waiting = (await W.scheduled(wallet.id)).filter((r) => r.status === 'waiting');
+  const lockAddrs = new Set((await W.locks(wallet.id)).map((l) => l.address));
   if (mine !== session) return;
   const confirmed = new Set(list.map((t) => t.txid));
   const pending = mineOut.filter((r) => r.status === 'pending' && !confirmed.has(r.txid));
@@ -912,7 +920,7 @@ async function loadHistoryOnce() {
     kind.append(svg(t.coinbase ? '#i-mined' : incoming ? '#i-receive' : '#i-send'));
     const what = Object.assign(document.createElement('span'), { className: 'what' });
     // the whole row opens the details (which link to the explorer)
-    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : self ? 'To your own address' : 'Sent' });
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : self ? 'To your own address' : rec && lockAddrs.has(rec.to) ? 'Locked' : 'Sent' });
     const when = Object.assign(document.createElement('span'), { className: 'when' });
     when.textContent = new Date(t.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     what.append(a, when);
@@ -1028,6 +1036,195 @@ q('[data-bump]').addEventListener('click', async () => {
   } catch (e) {
     error('[data-bump-error]', String(e.message || e));
     btn.disabled = false;
+  }
+});
+
+// ---------------------------------------------------------------- locked coins
+
+let lockKind = 'day', findKind = 'day';
+let lockPrep = null, lockRate = null;
+let locksShown = [];
+const untilText = (locktime) => W.isTimeLock(locktime)
+  ? `until ${new Date(locktime * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })}`
+  : `until block ${locktime}`;
+
+function segment(attr, value) {
+  for (const x of document.querySelectorAll(`[${attr}]`)) x.setAttribute('aria-checked', String(x.getAttribute(attr) === value));
+}
+
+function resetLockForm() {
+  lockPrep = null;
+  q('[data-lock-form]').hidden = false;
+  q('[data-lock-review-box]').hidden = true;
+  q('[data-lock-amount]').value = q('[data-lock-block]').value = '';
+  q('[data-lr-understood]').checked = false;
+  q('[data-lr-confirm]').disabled = true;
+  q('[data-find-result]').hidden = true;
+  error('[data-lock-error]'); error('[data-lr-error]'); error('[data-locks-error]');
+  const tomorrow = new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10);
+  q('[data-lock-day]').min = q('[data-lock-day]').value = tomorrow;
+}
+
+q('[data-to-locks]').addEventListener('click', async () => {
+  resetLockForm();
+  show('locks');
+  await renderLocks();
+});
+
+async function renderLocks() {
+  const mine = session;
+  let list, tip = null;
+  try {
+    list = await W.lockBalances(wallet.id);
+    tip = await W.chainTip(state?.receive || wallet.address || (await W.locks(wallet.id))[0]?.address);
+  } catch (e) {
+    if (mine === session) error('[data-locks-error]', `Can't load your locks right now (${String(e.message || e)}).`);
+    if (!list) return;
+  }
+  if (mine !== session) return;
+  error('[data-locks-error]');
+  locksShown = list;
+  q('[data-locks-empty]').hidden = list.length > 0;
+  q('[data-locks]').replaceChildren(...list.map((l) => {
+    const open = tip !== null && W.lockIsOpen(l, tip);
+    const li = document.createElement('li');
+    li.dataset.lock = l.address;
+    const kind = Object.assign(document.createElement('span'), { className: 'kind' });
+    kind.innerHTML = '<svg class="ic"><use href="#i-lock" /></svg>';   // our own markup
+    const what = Object.assign(document.createElement('span'), { className: 'what' });
+    const t = Object.assign(document.createElement('span'), { className: 't', textContent: open ? 'Unlocked' : 'Locked' });
+    if (l.confirming) t.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'Confirming' }));
+    what.append(t, Object.assign(document.createElement('span'), { className: 'when', textContent: open ? `since ${untilText(l.locktime).slice(6)}` : untilText(l.locktime) }));
+    const amount = Object.assign(document.createElement('span'), { className: 'num', textContent: fmt(l.total) });
+    const actions = Object.assign(document.createElement('span'), { className: 'lock-actions' });
+    if (open && l.coins.length) {
+      const move = Object.assign(document.createElement('button'), { type: 'button', className: 'btn primary small', textContent: 'Move to my wallet' });
+      move.dataset.unlock = l.address;
+      move.addEventListener('click', () => unlockNow(l, move));
+      actions.append(move);
+    }
+    const save = Object.assign(document.createElement('button'), { type: 'button', className: 'btn small', textContent: 'Save lock details' });
+    save.addEventListener('click', () => saveFile(`truenorth-lock-${l.index}.txt`, W.lockDetails(wallet, l).split('\n')));
+    actions.append(save);
+    li.append(kind, what, amount, actions);
+    return li;
+  }));
+}
+
+async function unlockNow(l, btn) {
+  btn.disabled = true;
+  error('[data-locks-error]');
+  try {
+    if (!rates) await loadRates();
+    const r = await W.unlock(wallet.id, wallet, state, l, rates.normal);
+    q('[data-find-result]').hidden = true;
+    error('[data-locks-error]');
+    btn.textContent = `Moved ${fmt(r.amount)} NORTH`;
+    reload();
+    setTimeout(renderLocks, 3000);
+  } catch (e) {
+    const m = String(e.message || e);
+    error('[data-locks-error]', m === 'funds' ? 'The locked coins are too small to pay the fee for moving them.' : m);
+    btn.disabled = false;
+  }
+}
+
+for (const b of document.querySelectorAll('[data-lock-kind]')) {
+  b.addEventListener('click', () => {
+    lockKind = b.dataset.lockKind;
+    segment('data-lock-kind', lockKind);
+    q('[data-lock-day]').hidden = lockKind !== 'day';
+    q('[data-lock-block]').hidden = lockKind !== 'block';
+    q('[data-lock-note]').textContent = lockKind === 'day' ? 'Unlocks at midnight UTC at the start of that day.' : 'Blocks come about every 2 minutes.';
+    error('[data-lock-error]');
+  });
+}
+for (const b of document.querySelectorAll('[data-find-kind]')) {
+  b.addEventListener('click', () => {
+    findKind = b.dataset.findKind;
+    segment('data-find-kind', findKind);
+    q('[data-find-day]').hidden = findKind !== 'day';
+    q('[data-find-block]').hidden = findKind !== 'block';
+  });
+}
+
+async function chosenLockTime(kind, daySel, blockSel) {
+  const tip = await W.chainTip(state.receive);
+  if (kind === 'block') return W.lockTimeFor({ block: q(blockSel).value.trim() }, tip);
+  const t = W.dayLockTime(q(daySel).value);
+  return W.lockTimeFor({ time: t }, tip);
+}
+
+q('[data-lock-max]').addEventListener('click', async () => {
+  if (!state) return;
+  error('[data-lock-error]');
+  try {
+    if (!rates) await loadRates();
+    const locktime = await chosenLockTime(lockKind, '[data-lock-day]', '[data-lock-block]');
+    const { plan } = await W.prepareLock(wallet.id, wallet, state, 'max', rates.normal, locktime);
+    q('[data-lock-amount]').value = fmt(plan.tx.outputs[0].amount);
+  } catch (e) {
+    error('[data-lock-error]', /enough|funds/i.test(String(e.message)) ? NOT_ENOUGH : String(e.message || e));
+  }
+});
+
+q('[data-lock-review]').addEventListener('click', async () => {
+  if (!state) return;
+  error('[data-lock-error]');
+  touchSession();
+  try {
+    if (!rates) await loadRates();
+    lockRate = rates.normal;
+    const locktime = await chosenLockTime(lockKind, '[data-lock-day]', '[data-lock-block]');
+    lockPrep = await W.prepareLock(wallet.id, wallet, state, parseNorth(q('[data-lock-amount]').value), lockRate, locktime);
+  } catch (e) {
+    const m = String(e.message || e);
+    return error('[data-lock-error]', /enough|funds/i.test(m) ? NOT_ENOUGH : m);
+  }
+  const { plan, lock } = lockPrep;
+  q('[data-lr-amount]').textContent = `${fmt(plan.tx.outputs[0].amount)} NORTH`;
+  q('[data-lr-until]').textContent = W.isTimeLock(lock.locktime) ? `${untilText(lock.locktime).slice(6)} (midnight UTC)` : `Block ${lock.locktime}`;
+  q('[data-lr-fee]').textContent = `${fmt(plan.fee)} NORTH`;
+  q('[data-lr-address]').textContent = lock.address;
+  q('[data-lr-understood]').checked = false;
+  q('[data-lr-confirm]').disabled = true;
+  q('[data-lock-form]').hidden = true;
+  q('[data-lock-review-box]').hidden = false;
+});
+q('[data-lr-understood]').addEventListener('change', (e) => { q('[data-lr-confirm]').disabled = !e.target.checked; });
+q('[data-lr-back]').addEventListener('click', () => { lockPrep = null; q('[data-lock-form]').hidden = false; q('[data-lock-review-box]').hidden = true; });
+
+q('[data-lr-confirm]').addEventListener('click', async () => {
+  if (!lockPrep || !q('[data-lr-understood]').checked) return;
+  const btn = q('[data-lr-confirm]');
+  btn.disabled = true;
+  error('[data-lr-error]');
+  try {
+    const { plan, lock } = lockPrep;
+    const id = await W.send(plan);
+    await W.recordOutgoing(wallet.id, plan, id, lock.address, lockRate);
+    await W.recordLock(wallet.id, lock, id);
+    resetLockForm();
+    reload();
+    await renderLocks();
+  } catch (e) {
+    error('[data-lr-error]', String(e.message || e));
+    btn.disabled = false;
+  }
+});
+
+q('[data-find]').addEventListener('click', async () => {
+  const out = q('[data-find-result]');
+  out.hidden = false;
+  out.textContent = 'Looking…';
+  try {
+    const locktime = findKind === 'block' ? Number(q('[data-find-block]').value.trim()) : W.dayLockTime(q('[data-find-day]').value);
+    if (!Number.isInteger(locktime) || locktime < 1) throw new Error('Enter the lock\'s block number.');
+    const hit = await W.findLock(wallet.id, wallet, locktime);
+    out.textContent = hit ? `Found lock number ${hit.index} (${untilText(locktime)}).` : 'No lock of this wallet with that date or block (among its first 20 locks).';
+    if (hit) await renderLocks();
+  } catch (e) {
+    out.textContent = String(e.message || e);
   }
 });
 

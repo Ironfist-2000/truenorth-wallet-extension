@@ -210,3 +210,8 @@ body.full [data-expand] { display: none !important; }
 .later { display: grid; gap: 8px; }
 .segmented.two { grid-template-columns: repeat(2, 1fr); }
 input[type="datetime-local"] { color-scheme: light dark; }
+
+/* locked coins */
+[data-view="locks"] .card { display: grid; gap: 10px; }
+.activity .lock-actions { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+input[type="date"] { color-scheme: light dark; }

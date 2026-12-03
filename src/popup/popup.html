@@ -253,6 +253,7 @@
           </form>
           <button class="btn" type="button" data-send-another>Send another payment</button>
         </div>
+        <button class="btn ghost small" type="button" data-to-locks><svg class="ic sm"><use href="#i-lock" /></svg> Locked coins</button>
       </div>
 
       <div class="pane" data-pane="history">
@@ -281,6 +282,62 @@
         <p class="warn" data-bump-warn hidden>This fee is unusually large for the amount sent. Only speed it up if you're sure.</p>
         <p class="error" data-bump-error hidden></p>
         <button class="btn primary" type="button" data-bump>Speed up</button>
+      </div>
+    </section>
+
+    <section class="flow" data-view="locks" hidden>
+      <div class="subhead"><button class="icon" type="button" data-to="open" aria-label="Back"><svg class="ic"><use href="#i-back" /></svg></button><h1>Locked coins</h1></div>
+      <p class="muted small">Coins that nobody, not even you, can spend before a date or block you choose. The network enforces it: there is no way to undo a lock early.</p>
+      <ul class="activity" data-locks></ul>
+      <p class="muted small" data-locks-empty hidden>No locked coins yet.</p>
+      <p class="error" data-locks-error hidden></p>
+
+      <div class="card" data-lock-form>
+        <h2>Lock coins</h2>
+        <label>Amount
+          <span class="amount-field"><input type="text" data-lock-amount inputmode="decimal" autocomplete="off" placeholder="0.0" /><span class="unit">NORTH</span><button class="chip" type="button" data-lock-max>Max</button></span>
+        </label>
+        <div class="segmented two" role="radiogroup" aria-label="Locked until">
+          <button type="button" role="radio" data-lock-kind="day" aria-checked="true">Date</button>
+          <button type="button" role="radio" data-lock-kind="block">Block</button>
+        </div>
+        <input type="date" data-lock-day aria-label="Locked until this date" />
+        <input type="text" data-lock-block inputmode="numeric" autocomplete="off" placeholder="Block number" aria-label="Locked until this block" hidden />
+        <span class="muted small" data-lock-note>Unlocks at midnight UTC at the start of that day.</span>
+        <p class="error" data-lock-error hidden></p>
+        <button class="btn primary" type="button" data-lock-review>Review</button>
+      </div>
+
+      <div class="card" data-lock-review-box hidden>
+        <span class="label">You're locking</span>
+        <div class="review-amount" data-lr-amount></div>
+        <dl class="rows">
+          <dt>Until</dt><dd data-lr-until></dd>
+          <dt>Network fee</dt><dd data-lr-fee></dd>
+          <dt>Lock address</dt><dd class="mono small" data-lr-address></dd>
+        </dl>
+        <p class="warn">Nobody, including you, can spend these coins before then. Not this extension, not TrueNorth Core, not anyone: there is no undo.</p>
+        <p class="warn">A lock uses an older address type (P2WSH, signed with ECDSA), because TrueNorth's quantum-resistant P2QRH addresses can't hold conditions until their next upgrade. Like P2QRH, it reveals no public key until the coins are spent.</p>
+        <p class="warn">To find it again on another computer you'll need your recovery words and this date (or block). Save the lock details after locking.</p>
+        <label class="check"><input type="checkbox" data-lr-understood /> I understand I can't spend these coins until then</label>
+        <p class="error" data-lr-error hidden></p>
+        <div class="bar">
+          <button class="btn" type="button" data-lr-back>Back</button>
+          <button class="btn primary" type="button" data-lr-confirm disabled>Lock</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Find a lock</h2>
+        <p class="muted small">Restored your words somewhere new? Enter a lock's date (or block) to find it.</p>
+        <div class="segmented two" role="radiogroup" aria-label="Find a lock by">
+          <button type="button" role="radio" data-find-kind="day" aria-checked="true">Date</button>
+          <button type="button" role="radio" data-find-kind="block">Block</button>
+        </div>
+        <input type="date" data-find-day aria-label="The lock's date" />
+        <input type="text" data-find-block inputmode="numeric" autocomplete="off" placeholder="Block number" aria-label="The lock's block" hidden />
+        <p class="muted small" data-find-result hidden></p>
+        <button class="btn" type="button" data-find>Find</button>
       </div>
     </section>
 
