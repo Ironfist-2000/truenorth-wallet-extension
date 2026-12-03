@@ -205,3 +205,8 @@ body.full .top, body.full main { max-width: 440px; margin: 0 auto; }
 body.full [data-expand] { display: none !important; }
 .reminder { gap: 8px; border-color: var(--fg); }
 .reminder .bar { margin-top: 2px; }
+
+/* send later */
+.later { display: grid; gap: 8px; }
+.segmented.two { grid-template-columns: repeat(2, 1fr); }
+input[type="datetime-local"] { color-scheme: light dark; }

@@ -27,6 +27,7 @@ let plan = null;          // the payment under review
 let sendAll = false;      // the amount came from Max
 let planRate = null;      // its fee rate, and where it goes
 let planTo = null;
+let planLock = 0;         // a scheduled payment's lock time (0: send now)
 let pendingWords = null;  // new words being written down and checked (create)
 let pending = null;       // { kind, secret } waiting for a password (create / restore / Core import)
 // How a new wallet is being added: 'first' (no wallets yet: choose a password), 'add' (unlocked:
@@ -453,6 +454,7 @@ async function reloadOnce() {
   const parts = [];
   if (b.sent > 0n) parts.push(`Sent ${fmt(b.sent)} NORTH, confirming (about 2 minutes)`);
   if (b.maturing > 0n) parts.push(`${fmt(b.maturing)} maturing (mined coins need 100 blocks)`);
+  if (b.scheduled > 0n) parts.push(`${fmt(b.scheduled)} set aside for scheduled payments`);
   // coins spent by a payment this extension didn't make (the same words in another wallet): only the coins
   // are known here, not how much of them comes back, so they're left out of the balance until it confirms
   if (b.sending > 0n) parts.push(`A payment from another wallet with the same private key is confirming (${fmt(b.sending)} NORTH in coins)`);
@@ -461,6 +463,7 @@ async function reloadOnce() {
   q('[data-head-address]').textContent = `${state.receive.slice(0, 8)}…${state.receive.slice(-4)}`;
   if (await W.setWatched(wallet.id, [...state.used, state.receive])) chrome.runtime.sendMessage({ type: 'check-incoming' }).catch(() => {});
   checkPending(mine);
+  sendDueNow(mine);
   if (q('[data-address]').textContent !== state.receive) {
     q('[data-address]').textContent = state.receive;
     q('[data-qr]').innerHTML = encodeQR(state.receive.toUpperCase(), 'svg');   // our own SVG; upper case is a denser bech32 QR
@@ -605,7 +608,63 @@ function resetSend() {
   q('[data-send-form]').hidden = false;
   q('[data-review-box]').hidden = true;
   q('[data-sent]').hidden = true;
+  q('[data-later]').checked = false;
+  q('[data-later-box]').hidden = true;
+  q('[data-later-block]').value = '';
+  planLock = 0;
 }
+
+// ---- send later (scheduled payments)
+let laterKind = 'time';
+let tipNow = null;   // the chain's height when the form was filled in
+
+const inAboutBlocks = (n) => { const m = n * 2; return m < 120 ? `about ${m} minutes` : m < 2 * 24 * 60 ? `about ${Math.round(m / 60)} hours` : `about ${Math.round(m / 1440)} days`; };
+const localInput = (t) => { const d = new Date(t * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+
+async function laterNote() {
+  const note = q('[data-later-note]');
+  try { tipNow = await W.chainTip(state.receive); } catch { note.textContent = ''; return; }
+  if (laterKind === 'block') {
+    const n = Number(q('[data-later-block]').value.trim());
+    note.textContent = Number.isInteger(n) && n > tipNow
+      ? `The chain is at block ${tipNow}. Block ${n} is ${inAboutBlocks(n - tipNow)} away (blocks come about every 2 minutes, so this is an estimate).`
+      : `The chain is at block ${tipNow}. Blocks come about every 2 minutes.`;
+  } else {
+    note.textContent = 'The network accepts it once its clock passes this time, which can be up to about an hour later.';
+  }
+}
+
+function laterLockTime() {
+  if (laterKind === 'block') return W.lockTimeFor({ block: q('[data-later-block]').value.trim() }, tipNow);
+  const v = q('[data-later-time]').value;
+  if (!v) throw new Error('Choose a date and time.');
+  return W.lockTimeFor({ time: new Date(v).getTime() / 1000 }, tipNow);
+}
+
+const sendsText = (locktime) => W.isTimeLock(locktime)
+  ? `After ${when(locktime)}`
+  : `After block ${locktime}${tipNow !== null && locktime > tipNow ? ` (${inAboutBlocks(locktime - tipNow)} from now)` : ''}`;
+
+q('[data-later]').addEventListener('change', async (e) => {
+  q('[data-later-box]').hidden = !e.target.checked;
+  sendAll = false;
+  if (!e.target.checked) return;
+  if (!q('[data-later-time]').value) q('[data-later-time]').value = localInput(Math.floor(Date.now() / 1000) + 24 * 3600);
+  q('[data-later-time]').min = localInput(Math.floor(Date.now() / 1000));
+  await laterNote();
+});
+for (const b of document.querySelectorAll('[data-later-kind]')) {
+  b.addEventListener('click', () => {
+    laterKind = b.dataset.laterKind;
+    error('[data-send-error]');
+    for (const x of document.querySelectorAll('[data-later-kind]')) x.setAttribute('aria-checked', String(x === b));
+    q('[data-later-time]').hidden = laterKind !== 'time';
+    q('[data-later-block]').hidden = laterKind !== 'block';
+    laterNote();
+  });
+}
+q('[data-later-block]').addEventListener('input', () => { error('[data-send-error]'); laterNote(); });
+q('[data-later-time]').addEventListener('input', () => error('[data-send-error]'));
 
 q('[data-max]').addEventListener('click', async () => {
   if (!state) return;
@@ -614,7 +673,9 @@ q('[data-max]').addEventListener('click', async () => {
   try {
     if (!rates) await loadRates();
     const rate = chosenRate();
-    const p = W.preparePayment(state, to || state.receive, 'max', rate);
+    const later = q('[data-later]').checked;
+    if (later && tipNow === null) await laterNote();
+    const p = later ? W.prepareScheduled(state, to || state.receive, 'max', rate, laterLockTime()) : W.preparePayment(state, to || state.receive, 'max', rate);
     q('[data-amount]').value = fmt(p.tx.outputs[0].amount);
     sendAll = true;
   } catch (e) {
@@ -633,7 +694,14 @@ q('[data-review]').addEventListener('click', async () => {
     if (!rates) await loadRates();
     planRate = chosenRate();
     amount = sendAll ? 'max' : parseNorth(q('[data-amount]').value);
-    plan = W.preparePayment(state, to, amount, planRate);
+    if (q('[data-later]').checked) {
+      if (tipNow === null) await laterNote();
+      planLock = laterLockTime();
+      plan = W.prepareScheduled(state, to, amount, planRate, planLock);
+    } else {
+      planLock = 0;
+      plan = W.preparePayment(state, to, amount, planRate);
+    }
   } catch (e) {
     const msg = String(e.message || e);
     return error('[data-send-error]', /enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
@@ -645,6 +713,16 @@ q('[data-review]').addEventListener('click', async () => {
   q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH (${planRate} per vbyte)`;
   q('[data-r-fee-warn]').hidden = !W.isLargeFee(plan.fee, sent);
   q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
+  const later = planLock > 0;
+  q('[data-r-label]').textContent = later ? 'You\'re scheduling' : 'You\'re sending';
+  q('[data-r-when]').textContent = later ? sendsText(planLock) : '';
+  for (const sel of ['[data-r-when]', '[data-r-when-label]', '[data-r-later]', '[data-schedule]']) q(sel).hidden = !later;
+  // coins can't be split until the payment is sent, so whole coins are set aside: say how much, if it's more
+  const aside = plan.prevouts.reduce((n, c) => n + c.amount, 0n);
+  q('[data-r-aside]').textContent = later && aside > sent + plan.fee
+    ? ` It sets aside ${fmt(aside)} NORTH of your coins until then; the ${fmt(aside - sent - plan.fee)} NORTH over comes back to you as change when it's sent.`
+    : '';
+  q('[data-confirm]').hidden = later;
   // a first payment to an address is where a typo or a look-alike address costs the most
   await loadContacts();
   const known = contacts.some((c) => c.address === to) || (await W.outgoing(wallet.id)).some((r) => r.to === to);
@@ -670,6 +748,8 @@ q('[data-confirm]').addEventListener('click', async () => {
     plan = null;
     q('[data-review-box]').hidden = true;
     q('[data-sent]').hidden = false;
+    q('[data-sent-title]').textContent = 'Sent';
+    q('[data-sent-txline]').hidden = false;
     q('[data-contact-name]').value = '';
     q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
     const link = q('[data-sent-link]');
@@ -677,6 +757,28 @@ q('[data-confirm]').addEventListener('click', async () => {
     link.textContent = `${id.slice(0, 16)}…`;
     q('[data-sent-copy]').dataset.txid = id;
     follow(id);
+    reload();
+  } catch (e) {
+    error('[data-confirm-error]', String(e.message || e));
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+q('[data-schedule]').addEventListener('click', async () => {
+  const btn = q('[data-schedule]');
+  btn.disabled = true;
+  error('[data-confirm-error]');
+  try {
+    const rec = await W.schedule(wallet.id, plan, planTo, planRate);
+    plan = null;
+    q('[data-review-box]').hidden = true;
+    q('[data-sent]').hidden = false;
+    q('[data-sent-title]').textContent = 'Scheduled';
+    q('[data-sent-txline]').hidden = true;
+    q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of Activity, where you can copy it or cancel it.`;
+    q('[data-contact-name]').value = '';
+    q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
     reload();
   } catch (e) {
     error('[data-confirm-error]', String(e.message || e));
@@ -756,11 +858,12 @@ async function loadHistoryOnce() {
   if (mine !== session) return;
   q('[data-history-error]').hidden = true;
   const mineOut = await W.outgoing(wallet.id);
+  const waiting = (await W.scheduled(wallet.id)).filter((r) => r.status === 'waiting');
   if (mine !== session) return;
   const confirmed = new Set(list.map((t) => t.txid));
   const pending = mineOut.filter((r) => r.status === 'pending' && !confirmed.has(r.txid));
   historyList = list;
-  q('[data-history-empty]').hidden = list.length + pending.length > 0;
+  q('[data-history-empty]').hidden = list.length + pending.length + waiting.length > 0;
   const svg = (id) => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('class', 'ic');
@@ -784,7 +887,21 @@ async function loadHistoryOnce() {
     li.addEventListener('click', () => showTx({ pending: r }));
     return li;
   });
-  q('[data-history]').replaceChildren(...pendingRows, ...list.map((t) => {
+  const scheduledRows = waiting.map((r) => {
+    const li = Object.assign(document.createElement('li'), { className: 'pending' });
+    const kind = Object.assign(document.createElement('span'), { className: 'kind' });
+    kind.append(svg('#i-clock'));
+    const what = Object.assign(document.createElement('span'), { className: 'what' });
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: 'Sending' });
+    a.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'Scheduled' }));
+    what.append(a, Object.assign(document.createElement('span'), { className: 'when', textContent: sendsText(r.locktime) }));
+    const amount = Object.assign(document.createElement('span'), { className: 'num', textContent: `−${fmt(BigInt(r.amount) + BigInt(r.fee))}` });
+    li.append(kind, what, amount);
+    li.dataset.scheduled = r.txid;
+    li.addEventListener('click', () => showScheduled(r));
+    return li;
+  });
+  q('[data-history]').replaceChildren(...scheduledRows, ...pendingRows, ...list.map((t) => {
     const incoming = t.delta >= 0n;
     const rec = mineOut.find((r) => r.txid === t.txid);
     const self = !incoming && W.toSelf(wallet, rec);   // only the fee left the wallet
@@ -913,6 +1030,81 @@ q('[data-bump]').addEventListener('click', async () => {
     btn.disabled = false;
   }
 });
+
+// ---------------------------------------------------------------- scheduled payment details
+
+let shownScheduled = null;
+let cancelPlan = null;
+
+async function showScheduled(rec) {
+  shownScheduled = rec;
+  cancelPlan = null;
+  error('[data-s-error]');
+  const c = contacts.find((x) => x.address === rec.to);
+  q('[data-s-amount]').textContent = `−${fmt(BigInt(rec.amount))} NORTH`;
+  q('[data-s-status]').textContent = 'Waiting: signed, not sent yet';
+  q('[data-s-when]').textContent = sendsText(rec.locktime);
+  q('[data-s-to]').textContent = c ? `${c.name} · ${rec.to}` : rec.to;
+  q('[data-s-fee]').textContent = `${fmt(BigInt(rec.fee))} NORTH (${rec.rate} per vbyte)`;
+  q('[data-s-created]').textContent = when(rec.created);
+  q('[data-s-cancel-note]').textContent = rec.exported
+    ? 'You copied this payment, so it can\'t just be deleted: cancelling moves its coins to a new address of yours now (a normal payment with a small fee), after which the copy can never be sent.'
+    : 'It hasn\'t left this extension, so cancelling simply deletes it and its coins are free again. Nothing is sent.';
+  q('[data-s-cancel]').textContent = rec.exported ? 'Cancel by moving the coins' : 'Cancel payment';
+  q('[data-s-cancel]').disabled = false;
+  show('scheduled');
+}
+
+q('[data-s-copy]').addEventListener('click', async () => {
+  if (!shownScheduled) return;
+  // copy first, and only then count it as copied: a failed copy leaves nothing anyone could send
+  try {
+    await navigator.clipboard.writeText(shownScheduled.hex);
+  } catch (e) {
+    return error('[data-s-error]', `Couldn't copy it (${String(e.message || e)}). Try again.`);
+  }
+  await W.exportScheduled(wallet.id, shownScheduled);
+  shownScheduled.exported = true;
+  await showScheduled(shownScheduled);
+  q('[data-s-status]').textContent = 'Waiting: signed, not sent yet. Copied.';
+});
+
+q('[data-s-cancel]').addEventListener('click', async () => {
+  if (!shownScheduled) return;
+  const btn = q('[data-s-cancel]');
+  btn.disabled = true;
+  error('[data-s-error]');
+  try {
+    if (!rates) await loadRates();
+    cancelPlan = await W.prepareCancel(wallet.id, shownScheduled, wallet, state, rates.normal);
+    if (cancelPlan) {
+      const id = await W.send(cancelPlan);
+      await W.recordOutgoing(wallet.id, cancelPlan, id, state.change.address, rates.normal);
+      await W.cancelled(wallet.id, shownScheduled, id);
+    }
+    shownScheduled = null;
+    show('open');
+    reload();
+  } catch (e) {
+    const m = String(e.message || e);
+    error('[data-s-error]', m === 'keys' ? 'Refreshing the wallet first: try again in a moment.' : m === 'funds' ? 'These coins are too small to pay the fee for moving them.' : m);
+    btn.disabled = false;
+  }
+});
+
+// Scheduled payments are sent by the background worker every 2 minutes; when the popup is open and one
+// of this wallet's is due, ask for it now. Then refresh, so the balance and Activity show it as sent.
+let dueAsked = 0;
+async function sendDueNow(mine) {
+  const waiting = (await W.scheduled(wallet.id)).filter((r) => r.status === 'waiting');
+  if (!waiting.length || Date.now() - dueAsked < 60000) return;
+  dueAsked = Date.now();
+  let tip;
+  try { tip = await W.chainTip(waiting[0].inputs[0].address); } catch { return; }
+  if (!waiting.some((r) => (W.isTimeLock(r.locktime) ? Date.now() / 1000 >= r.locktime : tip >= r.locktime))) return;
+  await chrome.runtime.sendMessage({ type: 'send-due' }).catch(() => {});
+  if (mine === session) { reload(); if (!q('[data-pane="history"]').hidden) loadHistory(); }
+}
 
 // ---------------------------------------------------------------- settings
 

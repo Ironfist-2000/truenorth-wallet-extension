@@ -148,7 +148,7 @@ export function vsize(nInputs, outputScripts) {
 // `feeRate` miettes per vbyte, with change to `changeScript` (dropped into the fee
 // when it would be dust). utxos: [{ txid, vout, amount, script, key }] with amount
 // in miettes. Returns { tx, prevouts, keys, fee, change } or throws if funds fall short.
-export function buildPayment({ utxos, toScript, amount, changeScript, feeRate, wholeAddresses = false }) {
+export function buildPayment({ utxos, toScript, amount, changeScript, feeRate, wholeAddresses = false, locktime = 0 }) {
   amount = BigInt(amount); feeRate = BigInt(feeRate);
   if (amount < DUST_LIMIT) throw new Error(`The amount must be at least ${DUST_LIMIT} miettes.`);
   // Largest coins first. With wholeAddresses, coins are taken a whole address at a time (addresses holding
@@ -182,7 +182,7 @@ export function buildPayment({ utxos, toScript, amount, changeScript, feeRate, w
     throw new Error('Not enough NORTH for this amount plus the network fee.');
   }
   const tx = {
-    version: 2, locktime: 0,
+    version: 2, locktime,   // non-zero: not valid before that block (or time); the sequence below lets it apply
     inputs: chosen.map((c) => ({ txid: c.txid, vout: c.vout, sequence: 0xfffffffd })),   // replaceable
     outputs,
   };

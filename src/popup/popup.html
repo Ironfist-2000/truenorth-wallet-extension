@@ -208,29 +208,44 @@
             <label data-fee-custom-row hidden>Miettes per vbyte<input type="text" data-fee-custom inputmode="numeric" autocomplete="off" placeholder="2" /></label>
             <span class="muted small" data-fee-note></span>
           </div>
+          <div class="later">
+            <label class="check"><input type="checkbox" data-later /> Send later</label>
+            <div class="stack" data-later-box hidden>
+              <div class="segmented two" role="radiogroup" aria-label="Send after">
+                <button type="button" role="radio" data-later-kind="time" aria-checked="true">Date</button>
+                <button type="button" role="radio" data-later-kind="block">Block</button>
+              </div>
+              <input type="datetime-local" data-later-time aria-label="Send after this date and time" />
+              <input type="text" data-later-block inputmode="numeric" autocomplete="off" placeholder="Block number" aria-label="Send after this block" hidden />
+              <span class="muted small" data-later-note></span>
+            </div>
+          </div>
           <p class="error" data-send-error hidden></p>
           <button class="btn primary" type="button" data-review>Review</button>
         </div>
         <div class="card" data-review-box hidden>
-          <span class="label">You're sending</span>
+          <span class="label" data-r-label>You're sending</span>
           <div class="review-amount" data-r-amount></div>
           <dl class="rows">
             <dt>To</dt><dd class="mono" data-r-to></dd>
             <dt>Network fee</dt><dd data-r-fee></dd>
             <dt>Total</dt><dd class="strong" data-r-total></dd>
+            <dt data-r-when-label hidden>Sends</dt><dd data-r-when hidden></dd>
           </dl>
+          <p class="warn" data-r-later hidden>Signed now, sent when the time comes: the extension sends it within a few minutes of then, as long as this browser is open (or the next time it opens). Until then nothing is on the network, the coins stay yours and are set aside, and you can cancel it under Activity. The network fee is fixed now.<span data-r-aside></span></p>
           <p class="warn" data-r-fee-warn hidden>This network fee is unusually large for the amount. Go back and pick a lower fee unless you meant it.</p>
           <p class="warn" data-r-new hidden>First payment to this address. Check it carefully: compare more than the first and last few characters.</p>
           <p class="error" data-confirm-error hidden></p>
           <div class="bar">
             <button class="btn" type="button" data-cancel>Back</button>
             <button class="btn primary" type="button" data-confirm>Send</button>
+            <button class="btn primary" type="button" data-schedule hidden>Schedule</button>
           </div>
         </div>
         <div class="card center" data-sent hidden>
           <span class="done-mark"><svg class="ic"><use href="#i-check" /></svg></span>
-          <p class="strong">Sent</p>
-          <p class="small">Transaction <a data-sent-link target="_blank" rel="noopener"></a> <button class="icon txcopy" type="button" data-sent-copy title="Copy the full transaction ID" aria-label="Copy the full transaction ID"><svg class="ic sm" data-copy-off aria-hidden="true"><use href="#i-copy" /></svg><svg class="ic sm" data-copy-on aria-hidden="true" hidden><use href="#i-check" /></svg></button></p>
+          <p class="strong" data-sent-title>Sent</p>
+          <p class="small" data-sent-txline>Transaction <a data-sent-link target="_blank" rel="noopener"></a> <button class="icon txcopy" type="button" data-sent-copy title="Copy the full transaction ID" aria-label="Copy the full transaction ID"><svg class="ic sm" data-copy-off aria-hidden="true"><use href="#i-copy" /></svg><svg class="ic sm" data-copy-on aria-hidden="true" hidden><use href="#i-check" /></svg></button></p>
           <p class="muted small" data-sent-status></p>
           <form class="inline-form" data-save-contact hidden>
             <input type="text" data-contact-name maxlength="40" placeholder="Name for this address" aria-label="Contact name" />
@@ -266,6 +281,29 @@
         <p class="warn" data-bump-warn hidden>This fee is unusually large for the amount sent. Only speed it up if you're sure.</p>
         <p class="error" data-bump-error hidden></p>
         <button class="btn primary" type="button" data-bump>Speed up</button>
+      </div>
+    </section>
+
+    <section class="flow" data-view="scheduled" hidden>
+      <div class="subhead"><button class="icon" type="button" data-to="open" aria-label="Back"><svg class="ic"><use href="#i-back" /></svg></button><h1>Scheduled payment</h1></div>
+      <div class="card">
+        <div class="review-amount" data-s-amount></div>
+        <dl class="rows">
+          <dt>Status</dt><dd data-s-status></dd>
+          <dt>Sends</dt><dd data-s-when></dd>
+          <dt>To</dt><dd class="mono small" data-s-to></dd>
+          <dt>Network fee</dt><dd data-s-fee></dd>
+          <dt>Scheduled on</dt><dd data-s-created></dd>
+        </dl>
+      </div>
+      <div class="card" data-s-actions>
+        <h2>Send it from anywhere</h2>
+        <p class="muted small">This is the signed payment. Once its time comes, any TrueNorth node or explorer can send it (<code>sendrawtransaction</code>), even if this browser is closed or gone, which makes it useful for handing on, for example with your will. Whoever has a copy can send it then, so after copying it you can only cancel by moving the coins.</p>
+        <button class="btn small" type="button" data-s-copy><svg class="ic sm"><use href="#i-copy" /></svg> Copy signed payment</button>
+        <h2>Cancel</h2>
+        <p class="muted small" data-s-cancel-note></p>
+        <p class="error" data-s-error hidden></p>
+        <button class="btn" type="button" data-s-cancel>Cancel payment</button>
       </div>
     </section>
 

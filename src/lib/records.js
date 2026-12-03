@@ -1,0 +1,42 @@
+// Records of this wallet's payments, kept per wallet in chrome.storage.local: public details only (amounts,
+// scripts, the coins spent and their addresses), never keys. Shared by the popup (wallet.js) and the
+// background worker (scheduled.js), which has no keys.
+const OUTGOING = 'outgoing';
+const SCHEDULED = 'scheduled';
+const KEEP = 50;
+
+async function listOf(name, walletId) {
+  const { [name]: all = {} } = await chrome.storage.local.get(name);
+  return all[walletId] || [];
+}
+
+async function saveListOf(name, walletId, list) {
+  const { [name]: all = {} } = await chrome.storage.local.get(name);
+  all[walletId] = list.slice(0, KEEP);
+  await chrome.storage.local.set({ [name]: all });
+}
+
+export const outgoing = (walletId) => listOf(OUTGOING, walletId);
+export const saveOutgoing = (walletId, list) => saveListOf(OUTGOING, walletId, list);
+export const scheduled = (walletId) => listOf(SCHEDULED, walletId);
+export const saveScheduled = (walletId, list) => saveListOf(SCHEDULED, walletId, list);
+
+// Adds (or replaces) a payment record, newest first.
+export async function addOutgoing(walletId, rec) {
+  await saveOutgoing(walletId, [rec, ...(await outgoing(walletId)).filter((r) => r.txid !== rec.txid)]);
+}
+
+export async function updateScheduled(walletId, id, patch) {
+  const list = await scheduled(walletId);
+  const r = list.find((x) => x.txid === id);
+  if (r) { Object.assign(r, patch); await saveScheduled(walletId, list); }
+  return r;
+}
+
+// Both lists of a removed wallet go with it: a scheduled payment of a wallet that's gone isn't sent.
+export async function forgetWallet(walletId) {
+  for (const name of [OUTGOING, SCHEDULED]) {
+    const { [name]: all = {} } = await chrome.storage.local.get(name);
+    if (walletId in all) { delete all[walletId]; await chrome.storage.local.set({ [name]: all }); }
+  }
+}

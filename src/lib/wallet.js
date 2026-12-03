@@ -9,6 +9,10 @@ import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
 import { serverUrl } from './server.js';
+import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet } from './records.js';
+import { release, isTimeLock, LOCKTIME_THRESHOLD } from './scheduled.js';
+
+export { outgoing, scheduled };
 
 // Unused addresses in a row before we stop looking: BIP-44's usual 20 for a words wallet; 100 for a
 // Core wallet, which hands out addresses from a 1,000-key pool and can leave long unused runs.
@@ -154,6 +158,7 @@ export async function removeWallet(id) {
   store.list = store.list.filter((w) => w.id !== id);
   if (store.active === id) store.active = store.list[0]?.id ?? null;
   await save(store);
+  await forgetWallet(id);
   return store.active;
 }
 
@@ -334,7 +339,10 @@ export async function refresh(wallet) {
   const found = await discover(wallet);
   const spent = await recentlySpent();
   const coins = [];
-  const balance = { spendable: 0n, maturing: 0n, sending: 0n, sent: 0n };
+  const balance = { spendable: 0n, maturing: 0n, sending: 0n, sent: 0n, scheduled: 0n };
+  // coins a scheduled payment will spend: not offered to other payments, counted apart
+  const reserved = new Set();
+  if (wallet.id) for (const r of await scheduled(wallet.id)) if (r.status === 'waiting') for (const i of r.inputs) reserved.add(`${i.txid}:${i.vout}`);
   const outgoingCoins = [];   // coins the explorer still shows, spent by a pending payment
   for (let i = 0; i < found.used.length; i += 100) {
     const r = await api(`utxos?addresses=${found.used.slice(i, i + 100).join(',')}`);
@@ -343,6 +351,7 @@ export async function refresh(wallet) {
         const amount = BigInt(u.amount);
         if (u.spent_in_mempool_by || spent.has(`${u.txid}:${u.vout}`)) { balance.sending += amount; outgoingCoins.push(`${u.txid}:${u.vout}`); }
         else if (!u.spendable) balance.maturing += amount;
+        else if (reserved.has(`${u.txid}:${u.vout}`)) balance.scheduled += amount;
         else {
           balance.spendable += amount;
           coins.push({ txid: u.txid, vout: u.vout, amount, script: scriptFromAddress(address, NET), key: wallet.keys.get(address) });
@@ -375,6 +384,7 @@ export async function refresh(wallet) {
     }
     for (const [c, coin] of own) {
       if (spent.has(c)) continue;   // just spent by a payment not yet in the records
+      if (reserved.has(c)) { balance.scheduled += coin.amount; continue; }
       balance.spendable += coin.amount;
       coins.push(coin);
     }
@@ -444,20 +454,6 @@ export async function fees() {
 // the wallet's own record of it: public details only -- amounts, scripts, the coins it spends and
 // their addresses (to find their keys again) -- kept per wallet in chrome.storage.local.
 
-const OUTGOING = 'outgoing';
-const KEEP = 50;
-
-export async function outgoing(walletId) {
-  const { [OUTGOING]: all = {} } = await chrome.storage.local.get(OUTGOING);
-  return all[walletId] || [];
-}
-
-async function saveOutgoing(walletId, list) {
-  const { [OUTGOING]: all = {} } = await chrome.storage.local.get(OUTGOING);
-  all[walletId] = list.slice(0, KEEP);
-  await chrome.storage.local.set({ [OUTGOING]: all });
-}
-
 export async function recordOutgoing(walletId, plan, id, to, rate) {
   const rec = {
     txid: id, time: Math.floor(Date.now() / 1000), to, status: 'pending',
@@ -515,7 +511,7 @@ export function prepareBump(rec, wallet, rate) {
 }
 
 // An unsigned payment, ready to review. amount is miettes, or 'max' for everything spendable.
-export function preparePayment(state, toAddress, amount, rate) {
+export function preparePayment(state, toAddress, amount, rate, locktime = 0) {
   const toScript = scriptFromAddress(toAddress, NET);
   if (amount === 'max') {
     const total = state.coins.reduce((n, c) => n + c.amount, 0n);
@@ -523,7 +519,7 @@ export function preparePayment(state, toAddress, amount, rate) {
     amount = total - fee;
     if (amount < DUST_LIMIT) throw new Error('funds');
   }
-  return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses });
+  return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses, locktime });
 }
 
 // Signs the reviewed payment and sends it; returns its transaction id.
@@ -541,6 +537,95 @@ export async function send(plan) {
   if (r.txid !== txid(plan.tx)) throw new Error('The node returned a different transaction id.');
   await rememberSpent(plan.tx.inputs);
   return r.txid;
+}
+
+// ---------------------------------------------------------------- scheduled payments (scheduled.js)
+
+// The latest lock time accepted: about ten years ahead. Anything later is far more likely a typo.
+const MAX_AHEAD_SECONDS = 10 * 365 * 24 * 3600;
+
+/**
+ * The lock time for "send after": { block: n } (the payment is accepted once the chain reaches block n)
+ * or { time: unixSeconds }. Throws with a plain message unless it's in the future and within ten years.
+ */
+export function lockTimeFor(when, tip, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (when.block !== undefined) {
+    const n = Number(when.block);
+    if (!Number.isInteger(n) || n <= tip) throw new Error(`Choose a block after the current one (${tip}).`);
+    if (n >= LOCKTIME_THRESHOLD || (n - tip) * 120 > MAX_AHEAD_SECONDS) throw new Error('That block is too far ahead (more than about ten years).');
+    return n;
+  }
+  const t = Math.floor(Number(when.time));
+  if (!Number.isFinite(t) || t <= nowSeconds + 60) throw new Error('Choose a date and time in the future.');
+  if (t - nowSeconds > MAX_AHEAD_SECONDS) throw new Error('That date is too far ahead (more than about ten years).');
+  return t;
+}
+
+/**
+ * An unsigned payment that can't be sent before `locktime`, ready to review. It uses confirmed coins only:
+ * a coin that's still the change of a waiting payment could vanish if that payment were replaced.
+ */
+export function prepareScheduled(state, toAddress, amount, rate, locktime) {
+  const confirmed = { ...state, coins: state.coins.filter((c) => !c.unconfirmed) };
+  const plan = preparePayment(confirmed, toAddress, amount, rate, locktime);
+  return plan;
+}
+
+// Signs a reviewed scheduled payment and keeps it, its coins set aside, until its time. Returns its record.
+export async function schedule(walletId, plan, to, rate) {
+  signTransaction(plan.tx, plan.prevouts, plan.keys);
+  const id = txid(plan.tx);
+  const rec = {
+    txid: id, hex: bytesToHex(serialize(plan.tx)), to, status: 'waiting', exported: false,
+    created: Math.floor(Date.now() / 1000), locktime: plan.tx.locktime,
+    amount: String(plan.tx.outputs[0].amount), fee: String(plan.fee), rate: String(rate),
+    version: plan.tx.version,
+    inputs: plan.tx.inputs.map((inp, k) => ({ txid: inp.txid, vout: inp.vout, amount: String(plan.prevouts[k].amount), script: bytesToHex(plan.prevouts[k].script), address: plan.keys[k].address })),
+    outputs: plan.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
+  };
+  await saveScheduled(walletId, [rec, ...(await scheduled(walletId))]);
+  return rec;
+}
+
+// Marks a scheduled payment as copied out of the extension (call once the copy has succeeded). From then
+// on it can't simply be deleted: whoever has a copy can send it.
+export async function exportScheduled(walletId, rec) {
+  await updateScheduled(walletId, rec.txid, { exported: true });
+}
+
+// Sends a scheduled payment now if its time has come: 'sent', 'early' or 'spent' (scheduled.js release).
+export const sendScheduled = (walletId, rec) => release(walletId, rec);
+
+/**
+ * Cancels a waiting payment. Never copied out: it's simply deleted and its coins are free again (returns
+ * null). Copied out: its coins must be spent elsewhere first, so this returns a payment moving them all to
+ * the wallet's next change address, to send with send(); then call cancelled().
+ */
+export async function prepareCancel(walletId, rec, wallet, state, rate) {
+  if (!rec.exported) {
+    await updateScheduled(walletId, rec.txid, { status: 'cancelled', at: Math.floor(Date.now() / 1000) });
+    return null;
+  }
+  const keys = rec.inputs.map((i) => wallet.keys.get(i.address));
+  if (keys.some((k) => !k)) throw new Error('keys');
+  const prevouts = rec.inputs.map((i) => ({ amount: BigInt(i.amount), script: hexToBytes(i.script) }));
+  const total = prevouts.reduce((n, p) => n + p.amount, 0n);
+  const to = scriptFromAddress(state.change.address, NET);
+  const fee = BigInt(rate) * BigInt(vsize(prevouts.length, [to]));
+  if (total - fee < DUST_LIMIT) throw new Error('funds');
+  const tx = { version: 2, locktime: 0, inputs: rec.inputs.map((i) => ({ txid: i.txid, vout: i.vout, sequence: 0xfffffffd })), outputs: [{ amount: total - fee, script: to }] };
+  return { tx, prevouts, keys, fee, change: 0n };
+}
+
+export async function cancelled(walletId, rec, byTxid = null) {
+  await updateScheduled(walletId, rec.txid, { status: 'cancelled', at: Math.floor(Date.now() / 1000), cancelledBy: byTxid });
+}
+
+export { isTimeLock };
+
+// The chain's current height, as the explorer reports it.
+export async function chainTip(anyAddress) {
+  return (await api(`activity?addresses=${anyAddress}`)).tip;
 }
 
 export async function txStatus(id) {

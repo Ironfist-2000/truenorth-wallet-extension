@@ -4,17 +4,20 @@
 //   - opens the approval window for payment requests from web pages (bridge.js) and answers the page
 //     if the window is closed without a decision;
 //   - every 2 minutes, checks each wallet's public addresses for incoming payments (no keys needed,
-//     works while locked) and shows a notification and a badge, unless turned off in Settings.
+//     works while locked) and shows a notification and a badge, unless turned off in Settings;
+//   - every 2 minutes, sends scheduled payments whose time has come (already signed: no keys needed,
+//     works while locked), with a notification.
 import { LOCK_ALARM, lockNow } from './session.js';
 import { serverUrl } from './lib/server.js';
 import { formatNorth } from './lib/northtx.js';
 import { SITE_ORIGINS } from './lib/sitepay.js';
+import { releaseDue } from './lib/scheduled.js';
 
 const WATCH_ALARM = 'watch';
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === LOCK_ALARM) lockNow();
-  if (alarm.name === WATCH_ALARM) { dropStaleDraft(); checkIncoming(); }
+  if (alarm.name === WATCH_ALARM) { dropStaleDraft(); checkIncoming(); sendDue(); }
 });
 
 // Make sure storage.session stays private to the extension's own pages, whatever Chrome's default,
@@ -104,9 +107,35 @@ async function checkIncoming() {
   }
 }
 
+// ---------------------------------------------------------------- scheduled payments
+
+// One run at a time (the popup can ask while the alarm's run is still going).
+let sending = null;
+function sendDue() {
+  sending ??= (async () => {
+    try {
+      const { wallets } = await chrome.storage.local.get('wallets');
+      const names = new Map((wallets?.list || []).map((w) => [w.id, w.name]));
+      for (const { walletId, rec, result } of await releaseDue()) {
+        if (result === 'early') continue;
+        const amount = formatNorth(BigInt(rec.amount));
+        chrome.notifications.create(`sched-${rec.txid}`, result === 'sent'
+          ? { type: 'basic', iconUrl: 'icons/128.png', title: `Sent ${amount} NORTH`, message: `Your scheduled payment from ${names.get(walletId) || 'your wallet'} is on its way.`, priority: 1 }
+          : { type: 'basic', iconUrl: 'icons/128.png', title: 'A scheduled payment can\'t be sent', message: `The ${amount} NORTH payment from ${names.get(walletId) || 'your wallet'}: its coins were spent by another payment.`, priority: 2 });
+      }
+    } finally {
+      sending = null;
+    }
+  })();
+  return sending;
+}
+
 // The popup asks for a check right after it records new watched addresses.
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  if (msg?.type === 'check-incoming' && sender.id === chrome.runtime.id) checkIncoming();
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (sender.id !== chrome.runtime.id) return;
+  if (msg?.type === 'check-incoming') checkIncoming();
+  // the popup, when it opens: send what's due now rather than at the next alarm
+  if (msg?.type === 'send-due') { sendDue().then(() => respond(true), () => respond(false)); return true; }
 });
 
 // ---------------------------------------------------------------- payment requests from pages
