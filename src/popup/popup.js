@@ -640,7 +640,7 @@ async function laterNote() {
   } else {
     // the network's clock is the median time of its last 11 blocks: at ~2-minute blocks, typically 8-12
     // minutes behind (measured on mainnet: 4-19), plus up to 2 minutes for the extension's next check
-    note.textContent = 'Sends at this time, or up to about 20 minutes after it (the network\'s clock runs a little behind).';
+    note.textContent = 'Sends usually 10 to 20 minutes after this time (the network\'s clock runs behind). For an exact moment, choose a block.';
   }
 }
 
@@ -651,6 +651,15 @@ function laterLockTime() {
   return W.lockTimeFor({ time: new Date(v).getTime() / 1000 }, tipNow);
 }
 
+// "in about 45 minutes" / "in about 24 hours" / "in about 3 days": so a wrong date stands out on review
+function fromNow(t) {
+  const m = Math.max(0, Math.round((t - Date.now() / 1000) / 60));
+  if (m < 90) return `in about ${m} minute${m === 1 ? '' : 's'}`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `in about ${h} hours`;
+  return `in about ${Math.round(h / 24)} days`;
+}
+
 const sendsText = (locktime) => W.isTimeLock(locktime)
   ? `After ${when(locktime)}`
   : `After block ${locktime}${tipNow !== null && locktime > tipNow ? ` (${inAboutBlocks(locktime - tipNow)} from now)` : ''}`;
@@ -659,7 +668,8 @@ q('[data-later]').addEventListener('change', async (e) => {
   q('[data-later-box]').hidden = !e.target.checked;
   sendAll = false;
   if (!e.target.checked) return;
-  if (!q('[data-later-time]').value) q('[data-later-time]').value = localInput(Math.floor(Date.now() / 1000) + 24 * 3600);
+  // pre-filled an hour ahead, rounded up to 5 minutes: changing just the time then keeps today's date
+  if (!q('[data-later-time]').value) q('[data-later-time]').value = localInput(Math.ceil((Date.now() / 1000 + 3600) / 300) * 300);
   q('[data-later-time]').min = localInput(Math.floor(Date.now() / 1000));
   await laterNote();
 });
@@ -726,7 +736,7 @@ q('[data-review]').addEventListener('click', async () => {
   q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
   const later = planLock > 0;
   q('[data-r-label]').textContent = later ? 'You\'re scheduling' : 'You\'re sending';
-  q('[data-r-when]').textContent = later ? sendsText(planLock) : '';
+  q('[data-r-when]').textContent = !later ? '' : W.isTimeLock(planLock) ? `${sendsText(planLock)} (${fromNow(planLock)})` : sendsText(planLock);
   for (const sel of ['[data-r-when]', '[data-r-when-label]', '[data-r-later]', '[data-schedule]']) q(sel).hidden = !later;
   // what's set aside: exactly the amount and fee (after splitting a coin now), or a whole coin
   const aside = later ? planPrep.aside : 0n;
@@ -1147,7 +1157,7 @@ for (const b of document.querySelectorAll('[data-lock-kind]')) {
     segment('data-lock-kind', lockKind);
     q('[data-lock-day]').hidden = lockKind !== 'day';
     q('[data-lock-block]').hidden = lockKind !== 'block';
-    q('[data-lock-note]').textContent = lockKind === 'day' ? 'Unlocks at midnight UTC at the start of that day, or up to about 20 minutes after (the network\'s clock runs a little behind).' : 'Blocks come about every 2 minutes.';
+    q('[data-lock-note]').textContent = lockKind === 'day' ? 'Unlocks usually 10 to 20 minutes after midnight UTC at the start of that day (the network\'s clock runs behind).' : 'Blocks come about every 2 minutes.';
     error('[data-lock-error]');
   });
 }
@@ -1195,7 +1205,7 @@ q('[data-lock-review]').addEventListener('click', async () => {
   }
   const { plan, lock } = lockPrep;
   q('[data-lr-amount]').textContent = `${fmt(plan.tx.outputs[0].amount)} NORTH`;
-  q('[data-lr-until]').textContent = W.isTimeLock(lock.locktime) ? `${untilText(lock.locktime).slice(6)} (midnight UTC, or up to about 20 minutes after)` : `Block ${lock.locktime}`;
+  q('[data-lr-until]').textContent = W.isTimeLock(lock.locktime) ? `${untilText(lock.locktime).slice(6)} (usually 10 to 20 minutes after midnight UTC)` : `Block ${lock.locktime}`;
   q('[data-lr-fee]').textContent = `${fmt(plan.fee)} NORTH`;
   q('[data-lr-address]').textContent = lock.address;
   q('[data-lr-understood]').checked = false;

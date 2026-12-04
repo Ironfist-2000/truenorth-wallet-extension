@@ -270,15 +270,17 @@ try {
   await p.check('[data-later]');
   await p.click('[data-later-kind="time"]');
   await p.click('[data-review]');
-  ok('a date lock reviews as "After <date>"', await until(p, '[data-r-when]', 'After '));
+  ok('a date lock reviews as "After <date> (in about N minutes)"', await until(p, '[data-r-when]', 'After ') && /\(in about (5[5-9]|6\d|70) minutes\)$/.test(await p.textContent('[data-r-when]')), await p.textContent('[data-r-when]'));
+  ok('the date note says 10 to 20 minutes after, and suggests a block for an exact moment', (await p.textContent('[data-later-note]')).includes('usually 10 to 20 minutes after this time'));
   await p.click('[data-schedule]');
   await until(p, '[data-sent-title]', 'Scheduled');
   let rec2 = (await stored()).scheduled[walletId].find((r) => r.status === 'waiting');
-  ok('a date lock time (tomorrow)', rec2.locktime > Date.now() / 1000 + 23 * 3600 && rec2.locktime < Date.now() / 1000 + 25 * 3600);
+  ok('the date is pre-filled an hour ahead (today, not tomorrow)', rec2.locktime > Date.now() / 1000 + 55 * 60 && rec2.locktime < Date.now() / 1000 + 70 * 60);
   ok('the node refuses it today', cliJson('testmempoolaccept', JSON.stringify([rec2.hex]))[0]['reject-reason'] === 'non-final');
   await p.click('[data-tab="history"]');
   await p.click(`[data-history] li[data-scheduled="${rec2.txid}"]`);
   if (process.env.SHOTS) { await until(p, '[data-s-cancel-note]'); await p.screenshot({ path: `${process.env.SHOTS}/details.png`, fullPage: true }); }
+  ok('details: the agreed wording about copies', (await p.textContent('[data-s-actions]')).includes('This is the signed payment. Once its time comes, any TrueNorth node or explorer can send it (using sendrawtransaction), without requiring this or any browser. If you create a copy using the button below, whoever has access to the copy can send it once the time passes. The only way to prevent this would be to move the coins.'));
   ok('details: says cancelling only deletes it', await until(p, '[data-s-cancel-note]', 'simply deletes'));
   await p.click('[data-s-cancel]');
   await p.waitForSelector('[data-view="open"]:not([hidden])');

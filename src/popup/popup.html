@@ -303,7 +303,7 @@
         </div>
         <input type="date" data-lock-day aria-label="Locked until this date" />
         <input type="text" data-lock-block inputmode="numeric" autocomplete="off" placeholder="Block number" aria-label="Locked until this block" hidden />
-        <span class="muted small" data-lock-note>Unlocks at midnight UTC at the start of that day, or up to about 20 minutes after (the network's clock runs a little behind).</span>
+        <span class="muted small" data-lock-note>Unlocks usually 10 to 20 minutes after midnight UTC at the start of that day (the network's clock runs behind).</span>
         <p class="error" data-lock-error hidden></p>
         <button class="btn primary" type="button" data-lock-review>Review</button>
       </div>
@@ -355,7 +355,7 @@
       </div>
       <div class="card" data-s-actions>
         <h2>Send it from anywhere</h2>
-        <p class="muted small">This is the signed payment. Once its time comes, any TrueNorth node or explorer can send it (<code>sendrawtransaction</code>), even if this browser is closed or gone. Whoever has a copy can send it then, so after copying it you can only cancel by moving the coins.</p>
+        <p class="muted small">This is the signed payment. Once its time comes, any TrueNorth node or explorer can send it (using <code>sendrawtransaction</code>), without requiring this or any browser. If you create a copy using the button below, whoever has access to the copy can send it once the time passes. The only way to prevent this would be to move the coins.</p>
         <button class="btn small" type="button" data-s-copy><svg class="ic sm"><use href="#i-copy" /></svg> Copy signed payment</button>
         <h2>Cancel</h2>
         <p class="muted small" data-s-cancel-note></p>
