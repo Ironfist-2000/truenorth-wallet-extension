@@ -333,7 +333,15 @@ function closeWallet() {
 
 // While the wallet is open, refresh every 30 seconds (the explorer's index catches up that often),
 // so the balance and list update while the popup is in view.
-setInterval(() => { if (wallet && !document.hidden) reload(); }, 30000);
+// Open screens that show a moment's state follow along too: a pending payment's details turn confirmed, a
+// scheduled payment's turn sent, and Locked coins shows Move to my wallet once a lock opens.
+setInterval(() => {
+  if (!wallet || document.hidden) return;
+  reload();
+  if (!q('[data-view="tx"]').hidden && shown) recheckShownTx();
+  if (!q('[data-view="scheduled"]').hidden && shownScheduled) recheckShownScheduled();
+  if (!q('[data-view="locks"]').hidden && q('[data-lock-review-box]').hidden) renderLocks();
+}, 30000);
 
 // Opens one of the unlocked wallets (by id) and makes it the active one.
 async function open(id) {
@@ -459,7 +467,7 @@ async function reloadOnce() {
   const b = state.balance;
   q('[data-spendable]').textContent = fmt(b.spendable);   // includes change from your own payments, spendable at once
   const parts = [];
-  if (b.sent > 0n) parts.push(`Sent ${fmt(b.sent)} NORTH, confirming (about 2 minutes)`);
+  if (b.sent > 0n) parts.push(`Sent ${fmt(b.sent)} NORTH, confirming (usually about 2 minutes, sometimes longer)`);
   if (b.maturing > 0n) parts.push(`${fmt(b.maturing)} maturing (mined coins need 100 blocks)`);
   if (b.scheduled > 0n) parts.push(`${fmt(b.scheduled)} set aside for scheduled payments`);
   if (b.locked > 0n) parts.push(`${fmt(b.locked)} locked`);
@@ -833,7 +841,7 @@ q('[data-save-contact]').addEventListener('submit', async (e) => {
 async function follow(id) {
   const mine = session;
   const status = q('[data-sent-status]');
-  status.textContent = 'Waiting for the next block (about 2 minutes)…';
+  status.textContent = 'Waiting for the next block (usually about 2 minutes, sometimes longer)…';
   for (let i = 0; i < 90 && mine === session; i++) {
     await new Promise((r) => setTimeout(r, 10000));
     const s = await W.txStatus(id);
@@ -853,6 +861,10 @@ async function follow(id) {
 }
 
 // ---------------------------------------------------------------- transactions
+
+// The label of the payment that splits a scheduled payment's amount from the balance (only its fee is spent).
+const SPLIT_LABEL = 'Scheduling fee';
+const PENDING_STATUS = 'Pending: confirms in the next block (usually about 2 minutes, sometimes longer)';
 
 // Like reload(): one history load at a time, plus one more if asked for meanwhile.
 let historyBusy = false, historyAgain = false;
@@ -907,7 +919,7 @@ async function loadHistoryOnce() {
     kind.append(svg('#i-clock'));
     const what = Object.assign(document.createElement('span'), { className: 'what' });
     const self = W.toSelf(wallet, r);
-    const a = Object.assign(document.createElement('span'), { className: 't', textContent: self ? 'To your own address' : 'Sending' });
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: r.split ? SPLIT_LABEL : self ? 'To your own address' : 'Sending' });
     a.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'Pending' }));
     const when = Object.assign(document.createElement('span'), { className: 'when', textContent: new Date(r.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
     what.append(a, when);
@@ -941,7 +953,7 @@ async function loadHistoryOnce() {
     kind.append(svg(t.coinbase ? '#i-mined' : incoming ? '#i-receive' : '#i-send'));
     const what = Object.assign(document.createElement('span'), { className: 'what' });
     // the whole row opens the details (which link to the explorer)
-    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : self ? 'To your own address' : rec && lockAddrs.has(rec.to) ? 'Locked' : 'Sent' });
+    const a = Object.assign(document.createElement('span'), { className: 't', textContent: t.coinbase ? 'Mined' : incoming ? 'Received' : rec?.split ? SPLIT_LABEL : self ? 'To your own address' : rec && lockAddrs.has(rec.to) ? 'Locked' : 'Sent' });
     const when = Object.assign(document.createElement('span'), { className: 'when' });
     when.textContent = new Date(t.time * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     what.append(a, when);
@@ -992,10 +1004,11 @@ async function showTx({ pending, confirmed, rec }) {
   const r = pending || rec;
   const id = pending ? pending.txid : confirmed.txid;
   const self = W.toSelf(wallet, r);
+  q('[data-tx-note]').hidden = true;
   if (pending) {
     q('[data-tx-title]').textContent = self ? 'Moving to your own address' : 'Sending';
     q('[data-tx-amount]').textContent = self ? `${fmt(BigInt(r.amount))} NORTH` : `−${fmt(BigInt(r.amount))} NORTH`;
-    q('[data-tx-status]').textContent = 'Pending: waiting for a block (about 2 minutes)';
+    q('[data-tx-status]').textContent = PENDING_STATUS;
     q('[data-tx-date]').textContent = when(r.time);
   } else {
     const incoming = confirmed.delta >= 0n;
@@ -1010,6 +1023,19 @@ async function showTx({ pending, confirmed, rec }) {
     q('[data-tx-to]').textContent = c ? `${c.name} · ${r.to}` : r.to;
     q('[data-tx-fee]').textContent = `${fmt(BigInt(r.fee))} NORTH (${r.rate} per vbyte)`;
   }
+  // a split for a scheduled payment: only its fee left the wallet; say what it was for
+  if (r?.split) {
+    q('[data-tx-title]').textContent = SPLIT_LABEL;
+    q('[data-tx-amount]').textContent = `−${fmt(BigInt(r.fee))} NORTH`;
+    q('[data-tx-to]').hidden = q('[data-tx-to-label]').hidden = true;
+    const sched = (await W.scheduled(wallet.id)).find((x) => x.inputs[0]?.txid === id);
+    const at = sched && (W.isTimeLock(sched.locktime) ? `after ${when(sched.locktime)}` : `after block ${sched.locktime}`);
+    q('[data-tx-note]').textContent = sched
+      ? `Paid to split ${fmt(BigInt(r.amount))} NORTH from your balance for the ${fmt(BigInt(sched.amount))} NORTH payment scheduled for ${at}.`
+      : `Paid to split ${fmt(BigInt(r.amount))} NORTH from your balance for a scheduled payment.`;
+    q('[data-tx-note]').hidden = false;
+    if (pending && sched) q('[data-tx-status]').textContent = `${PENDING_STATUS}. The scheduled payment itself is sent ${at}.`;
+  }
   q('[data-tx-link]').href = `${explorer}/tx/${id}`;
   q('[data-tx-link]').textContent = `${id.slice(0, 16)}…`;
   q('[data-tx-copy]').dataset.txid = id;
@@ -1018,11 +1044,34 @@ async function showTx({ pending, confirmed, rec }) {
   if (pending) prepareBumpView();
 }
 
+// A pending payment's details: confirmed now? Then show it as confirmed (its block's details come with the
+// next history load; the status says so meanwhile).
+async function recheckShownTx() {
+  const rec = shown;
+  const st = await W.txStatus(rec.txid);
+  if (shown !== rec || !st || !(st.confirmations > 0)) return;
+  await W.updateOutgoing(wallet.id, rec.txid, { status: 'confirmed' });
+  q('[data-tx-status]').textContent = confirmedStatus({ confirmations: st.confirmations });
+  q('[data-bump-box]').hidden = true;
+  shown = null;
+  if (!q('[data-pane="history"]').hidden) loadHistory();
+}
+
+// A scheduled payment's details: sent (or found impossible) by the background meanwhile?
+async function recheckShownScheduled() {
+  const rec = shownScheduled;
+  const now = (await W.scheduled(wallet.id)).find((r) => r.txid === rec.txid);
+  if (shownScheduled !== rec || !now || now.status === 'waiting') return;
+  q('[data-s-status]').textContent = now.status === 'sent' ? 'Sent: it\'s on its way (see “Activity”)'
+    : now.status === 'spent' ? 'Can\'t be sent: its coins were spent by another payment' : 'Cancelled';
+  q('[data-s-actions]').hidden = true;
+}
+
 async function prepareBumpView() {
   q('[data-bump]').disabled = true;
   if (shown.split) {
     q('[data-bump-fee]').textContent = q('[data-bump-rate]').textContent = '–';
-    return error('[data-bump-error]', 'This move set aside the coin for a scheduled payment, so it can\'t be replaced: the scheduled payment spends exactly this transaction. It confirms like any other.');
+    return error('[data-bump-error]', 'The scheduled payment spends exactly this transaction, so it can\'t be replaced. It confirms like any other.');
   }
   // speeding a payment up replaces it, which would cancel a later payment that spends its change
   const later = (await W.outgoing(wallet.id)).find((r) => r.status === 'pending' && r.inputs.some((i) => i.txid === shown.txid));
@@ -1274,6 +1323,7 @@ async function showScheduled(rec) {
     : 'It hasn\'t left this extension, so cancelling simply deletes it and its coins are free again. Nothing is sent.';
   q('[data-s-cancel]').textContent = rec.exported ? 'Cancel by moving the coins' : 'Cancel payment';
   q('[data-s-cancel]').disabled = false;
+  q('[data-s-actions]').hidden = false;
   show('scheduled');
 }
 

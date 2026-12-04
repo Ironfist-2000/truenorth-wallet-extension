@@ -188,8 +188,16 @@ try {
   ok('the split can\'t be sped up', await (async () => {
     await p.click('[data-tab="history"]');
     if (!(await until(p, '[data-history] li.pending:not([data-scheduled])'))) return false;
+    const rowText = await p.textContent('[data-history] li.pending:not([data-scheduled])');
+    ok('Activity: the split is "Scheduling fee", minus its fee only', rowText.includes('Scheduling fee') && rowText.includes('−0.0000'), rowText);
     await p.click('[data-history] li.pending:not([data-scheduled])');   // (a locator: survives the list being redrawn)
+    ok('details: titled as the splitting fee, the fee as the amount, and what it was for',
+      await until(p, '[data-tx-title]', 'Scheduling fee') && (await p.textContent('[data-tx-amount]')).startsWith('−0.0000')
+      && await until(p, '[data-tx-note]', `for the 10 NORTH payment scheduled for after block ${lockBlock}.`), await p.textContent('[data-tx-note]'));
     const shown = await until(p, '[data-bump-error]', 'can\'t be replaced');
+    ok('details: pending status says usually 2 minutes and when the payment itself goes', (await p.textContent('[data-tx-status]')).startsWith('Pending: confirms in the next block (usually about 2 minutes, sometimes longer). The scheduled payment itself is sent after block'), await p.textContent('[data-tx-status]'));
+    mine(1);
+    ok('details: turns confirmed by itself while open (30-second refresh)', await until(p, '[data-tx-status]', 'Confirmed', 45000), await p.textContent('[data-tx-status]'));
     await p.click('[data-view="tx"] [data-to="open"]');
     return shown;
   })());
