@@ -1,6 +1,6 @@
 {
   "name": "truenorth-wallet-extension",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "description": "A NORTH (TrueNorth) wallet for Chrome: keys from 12 recovery words, payments signed in the browser.",
