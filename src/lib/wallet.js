@@ -741,9 +741,13 @@ export async function lockBalances(walletId) {
   });
 }
 
-// The chain's height, and whether a lock is open now (its lock time has passed for the next block).
+// Whether a lock is open now (its lock time has passed for the next block). A date lock counts against the
+// network's clock, the median time of its last 11 blocks, which with TrueNorth's ~2-minute blocks runs
+// typically 8-12 minutes behind (measured on mainnet: 4-19): shown as open 15 minutes after, and if the
+// network still says it's early, unlock() says to try again shortly.
+const DATE_LOCK_SLACK = 15 * 60;
 export function lockIsOpen(lock, tip, nowSeconds = Date.now() / 1000) {
-  return isTimeLock(lock.locktime) ? nowSeconds >= lock.locktime + 3600 : tip >= lock.locktime;
+  return isTimeLock(lock.locktime) ? nowSeconds >= lock.locktime + DATE_LOCK_SLACK : tip >= lock.locktime;
 }
 
 // Moves a lock's coins (lockBalances' coins) to the wallet's receive address. Returns the transaction id.

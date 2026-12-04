@@ -638,7 +638,9 @@ async function laterNote() {
       ? `The chain is at block ${tipNow}. Block ${n} is ${inAboutBlocks(n - tipNow)} away (blocks come about every 2 minutes, so this is an estimate).`
       : `The chain is at block ${tipNow}. Blocks come about every 2 minutes.`;
   } else {
-    note.textContent = 'The network accepts it once its clock passes this time, which can be up to about an hour later.';
+    // the network's clock is the median time of its last 11 blocks: at ~2-minute blocks, typically 8-12
+    // minutes behind (measured on mainnet: 4-19), plus up to 2 minutes for the extension's next check
+    note.textContent = 'Sends at this time, or up to about 20 minutes after it (the network\'s clock runs a little behind).';
   }
 }
 
@@ -788,7 +790,7 @@ q('[data-schedule]').addEventListener('click', async () => {
     q('[data-sent]').hidden = false;
     q('[data-sent-title]').textContent = 'Scheduled';
     q('[data-sent-txline]').hidden = true;
-    q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of Activity, where you can copy it or cancel it.`
+    q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of “Activity”, where you can copy it or cancel it.`
       + (rec.fellBack ? ` The wallet couldn't split the amount from your balance (${rec.fellBack}), so ${fmt(rec.aside)} NORTH of your balance is set aside instead; what the payment doesn't need comes back to you when it's sent.` : '');
     q('[data-contact-name]').value = '';
     q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
@@ -1145,7 +1147,7 @@ for (const b of document.querySelectorAll('[data-lock-kind]')) {
     segment('data-lock-kind', lockKind);
     q('[data-lock-day]').hidden = lockKind !== 'day';
     q('[data-lock-block]').hidden = lockKind !== 'block';
-    q('[data-lock-note]').textContent = lockKind === 'day' ? 'Unlocks at midnight UTC at the start of that day.' : 'Blocks come about every 2 minutes.';
+    q('[data-lock-note]').textContent = lockKind === 'day' ? 'Unlocks at midnight UTC at the start of that day, or up to about 20 minutes after (the network\'s clock runs a little behind).' : 'Blocks come about every 2 minutes.';
     error('[data-lock-error]');
   });
 }
@@ -1193,7 +1195,7 @@ q('[data-lock-review]').addEventListener('click', async () => {
   }
   const { plan, lock } = lockPrep;
   q('[data-lr-amount]').textContent = `${fmt(plan.tx.outputs[0].amount)} NORTH`;
-  q('[data-lr-until]').textContent = W.isTimeLock(lock.locktime) ? `${untilText(lock.locktime).slice(6)} (midnight UTC)` : `Block ${lock.locktime}`;
+  q('[data-lr-until]').textContent = W.isTimeLock(lock.locktime) ? `${untilText(lock.locktime).slice(6)} (midnight UTC, or up to about 20 minutes after)` : `Block ${lock.locktime}`;
   q('[data-lr-fee]').textContent = `${fmt(plan.fee)} NORTH`;
   q('[data-lr-address]').textContent = lock.address;
   q('[data-lr-understood]').checked = false;

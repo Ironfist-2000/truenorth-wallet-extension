@@ -232,7 +232,7 @@
             <dt>Total</dt><dd class="strong" data-r-total></dd>
             <dt data-r-when-label hidden>Sends</dt><dd data-r-when hidden></dd>
           </dl>
-          <p class="warn" data-r-later hidden>Signed now, sent when the time comes: the extension sends it within a few minutes of then, as long as this browser is open (or the next time it opens). Until then nothing is on the network, the coins stay yours and are set aside, and you can cancel it under Activity. The network fee is fixed now.<span data-r-aside></span></p>
+          <p class="warn" data-r-later hidden>The wallet will send this payment at the chosen time or block height (the fee is set now). If the browser is closed before then, the payment will go out the next time you open it. Until then, you can cancel it under “Activity”.<span data-r-aside></span></p>
           <p class="warn" data-r-fee-warn hidden>This network fee is unusually large for the amount. Go back and pick a lower fee unless you meant it.</p>
           <p class="warn" data-r-new hidden>First payment to this address. Check it carefully: compare more than the first and last few characters.</p>
           <p class="error" data-confirm-error hidden></p>
@@ -303,7 +303,7 @@
         </div>
         <input type="date" data-lock-day aria-label="Locked until this date" />
         <input type="text" data-lock-block inputmode="numeric" autocomplete="off" placeholder="Block number" aria-label="Locked until this block" hidden />
-        <span class="muted small" data-lock-note>Unlocks at midnight UTC at the start of that day.</span>
+        <span class="muted small" data-lock-note>Unlocks at midnight UTC at the start of that day, or up to about 20 minutes after (the network's clock runs a little behind).</span>
         <p class="error" data-lock-error hidden></p>
         <button class="btn primary" type="button" data-lock-review>Review</button>
       </div>

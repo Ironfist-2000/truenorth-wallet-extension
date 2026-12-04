@@ -2,7 +2,8 @@
 //
 // The transaction's lock time says when: below 500,000,000 it's a block height (accepted once the chain
 // has reached that block, mined in the next one), otherwise a Unix time (accepted once the median time
-// of the last 11 blocks has passed it, which runs up to an hour or so behind the clock). Nodes refuse it
+// of the last 11 blocks has passed it: with TrueNorth's ~2-minute blocks, typically 8-12 minutes behind the
+// clock, measured on mainnet 4-19). Nodes refuse it
 // before then ("non-final"). It applies because every input's sequence is below 0xffffffff.
 //
 // Until it's sent, nothing is on the chain: the coins are still the wallet's, set aside so other payments

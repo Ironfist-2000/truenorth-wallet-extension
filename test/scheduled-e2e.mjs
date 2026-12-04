@@ -161,6 +161,7 @@ try {
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/review.png`, fullPage: true });
   ok('review says scheduling, and when', await until(p, '[data-r-when]', `After block ${lockBlock}`) && (await p.textContent('[data-r-label]')).includes('scheduling'));
   ok('review explains it, Schedule instead of Send', await p.isVisible('[data-r-later]') && await p.isVisible('[data-schedule]') && await p.isHidden('[data-confirm]'));
+  ok('review: the agreed wording', (await p.textContent('[data-r-later]')).startsWith('The wallet will send this payment at the chosen time or block height (the fee is set now). If the browser is closed before then, the payment will go out the next time you open it. Until then, you can cancel it under “Activity”.'));
   // the smallest coin that covers it: the 507.99... change of the payment above, not a 512 reward
   ok('review: sets aside exactly the amount and its fee, split from the balance for a small fee now',
     /In order to set aside the 10\.0000\d+ NORTH for this payment \(10 NORTH plus its 0\.0000\d+ NORTH fee\), the wallet must split it from the primary balance, which requires a small transaction fee now \(0\.0000\d+ NORTH\)\.$/.test(await p.textContent('[data-r-aside]')), await p.textContent('[data-r-aside]'));
