@@ -167,6 +167,7 @@ try {
     /In order to set aside the 10\.0000\d+ NORTH for this payment \(10 NORTH plus its 0\.0000\d+ NORTH fee\), the wallet must split it from the primary balance, which requires a small transaction fee now \(0\.0000\d+ NORTH\)\.$/.test(await p.textContent('[data-r-aside]')), await p.textContent('[data-r-aside]'));
   await p.click('[data-schedule]');
   ok('scheduled', await until(p, '[data-sent-title]', 'Scheduled') && await p.isHidden('[data-sent-txline]'));
+  ok('done: one sentence, block wording', (await p.textContent('[data-sent-status]')).startsWith(`It will be sent after block ${lockBlock} (about `) && (await p.textContent('[data-sent-status]')).endsWith('from now), and you can copy or cancel it anytime under “Activity” until then.'), await p.textContent('[data-sent-status]'));
   let s = await stored();
   const walletId = s.wallets.list[0].id;
   let rec = s.scheduled[walletId][0];
@@ -274,6 +275,7 @@ try {
   ok('the date note says 10 to 20 minutes after, and suggests a block for an exact moment', (await p.textContent('[data-later-note]')).includes('usually 10 to 20 minutes after this time'));
   await p.click('[data-schedule]');
   await until(p, '[data-sent-title]', 'Scheduled');
+  ok('done: one sentence, date wording', /^It will be sent after .+ \(usually 10 to 20 minutes later\), and you can copy or cancel it anytime under “Activity” until then\.$/.test(await p.textContent('[data-sent-status]')), await p.textContent('[data-sent-status]'));
   let rec2 = (await stored()).scheduled[walletId].find((r) => r.status === 'waiting');
   ok('the date is pre-filled an hour ahead (today, not tomorrow)', rec2.locktime > Date.now() / 1000 + 55 * 60 && rec2.locktime < Date.now() / 1000 + 70 * 60);
   ok('the node refuses it today', cliJson('testmempoolaccept', JSON.stringify([rec2.hex]))[0]['reject-reason'] === 'non-final');

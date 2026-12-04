@@ -800,7 +800,10 @@ q('[data-schedule]').addEventListener('click', async () => {
     q('[data-sent]').hidden = false;
     q('[data-sent-title]').textContent = 'Scheduled';
     q('[data-sent-txline]').hidden = true;
-    q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of “Activity”, where you can copy it or cancel it.`
+    const sendsAt = W.isTimeLock(rec.locktime)
+      ? `after ${when(rec.locktime)} (usually 10 to 20 minutes later)`
+      : `after block ${rec.locktime}${tipNow !== null && rec.locktime > tipNow ? ` (${inAboutBlocks(rec.locktime - tipNow)} from now)` : ''}`;
+    q('[data-sent-status]').textContent = `It will be sent ${sendsAt}, and you can copy or cancel it anytime under “Activity” until then.`
       + (rec.fellBack ? ` The wallet couldn't split the amount from your balance (${rec.fellBack}), so ${fmt(rec.aside)} NORTH of your balance is set aside instead; what the payment doesn't need comes back to you when it's sent.` : '');
     q('[data-contact-name]').value = '';
     q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);

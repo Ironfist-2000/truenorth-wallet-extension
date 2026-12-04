@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TrueNorth Wallet",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "A self-custody NORTH wallet: keys stay on your device, payments are signed locally. Open source.",
   "action": {
     "default_popup": "popup.html",
