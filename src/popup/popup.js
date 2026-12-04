@@ -730,10 +730,10 @@ q('[data-review]').addEventListener('click', async () => {
   const aside = later ? planPrep.aside : 0n;
   q('[data-r-aside]').textContent = !later ? ''
     : planPrep.split
-      ? ` It sets aside exactly ${fmt(aside)} NORTH. To do that it first moves ${fmt(planPrep.split.moved)} NORTH within your wallet now (fee ${fmt(planPrep.split.fee)} NORTH), splitting off that amount; the rest stays spendable.`
+      ? ` In order to set aside the ${fmt(aside)} NORTH for this payment (${fmt(sent)} NORTH plus its ${fmt(plan.fee)} NORTH fee), the wallet must split it from the primary balance, which requires a small transaction fee now (${fmt(planPrep.split.fee)} NORTH).`
       : aside > sent + plan.fee
-        ? ` It sets aside a ${fmt(aside)} NORTH coin until then; the ${fmt(aside - sent - plan.fee)} NORTH over comes back to you as change when it's sent.`
-        : ` It sets aside ${fmt(aside)} NORTH until then.`;
+        ? ` ${fmt(aside)} NORTH of your balance is set aside until then; ${fmt(aside - sent - plan.fee)} NORTH of it comes back to you when the payment is sent.`
+        : ` ${fmt(aside)} NORTH of your balance is set aside until then.`;
   q('[data-confirm]').hidden = later;
   // a first payment to an address is where a typo or a look-alike address costs the most
   await loadContacts();
@@ -789,7 +789,7 @@ q('[data-schedule]').addEventListener('click', async () => {
     q('[data-sent-title]').textContent = 'Scheduled';
     q('[data-sent-txline]').hidden = true;
     q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of Activity, where you can copy it or cancel it.`
-      + (rec.fellBack ? ` The coin couldn't be split first (${rec.fellBack}), so it sets aside ${fmt(rec.aside)} NORTH instead; the rest comes back as change when it's sent.` : '');
+      + (rec.fellBack ? ` The wallet couldn't split the amount from your balance (${rec.fellBack}), so ${fmt(rec.aside)} NORTH of your balance is set aside instead; what the payment doesn't need comes back to you when it's sent.` : '');
     q('[data-contact-name]').value = '';
     q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
     reload();

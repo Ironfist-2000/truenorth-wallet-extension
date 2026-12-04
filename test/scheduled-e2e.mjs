@@ -162,7 +162,8 @@ try {
   ok('review says scheduling, and when', await until(p, '[data-r-when]', `After block ${lockBlock}`) && (await p.textContent('[data-r-label]')).includes('scheduling'));
   ok('review explains it, Schedule instead of Send', await p.isVisible('[data-r-later]') && await p.isVisible('[data-schedule]') && await p.isHidden('[data-confirm]'));
   // the smallest coin that covers it: the 507.99... change of the payment above, not a 512 reward
-  ok('review: sets aside exactly the amount and fee, splitting the smallest coin that covers it', /sets aside exactly 10\.0000\d+ NORTH/.test(await p.textContent('[data-r-aside]')) && /first moves 507\.9\d+ NORTH/.test(await p.textContent('[data-r-aside]')), await p.textContent('[data-r-aside]'));
+  ok('review: sets aside exactly the amount and its fee, split from the balance for a small fee now',
+    /In order to set aside the 10\.0000\d+ NORTH for this payment \(10 NORTH plus its 0\.0000\d+ NORTH fee\), the wallet must split it from the primary balance, which requires a small transaction fee now \(0\.0000\d+ NORTH\)\.$/.test(await p.textContent('[data-r-aside]')), await p.textContent('[data-r-aside]'));
   await p.click('[data-schedule]');
   ok('scheduled', await until(p, '[data-sent-title]', 'Scheduled') && await p.isHidden('[data-sent-txline]'));
   let s = await stored();
@@ -250,7 +251,7 @@ try {
   await until(p, '[data-schedule]');
   refuseNextBroadcast = true;
   await p.click('[data-schedule]');
-  ok('split refused: still scheduled, and it says what it set aside instead', await until(p, '[data-sent-status]', 'couldn\'t be split first'), await p.textContent('[data-sent-status]'));
+  ok('split refused: still scheduled, and it says what it set aside instead', await until(p, '[data-sent-status]', 'couldn\'t split the amount from your balance'), await p.textContent('[data-sent-status]'));
   const recF = (await stored()).scheduled[walletId].find((r) => r.status === 'waiting');
   ok('the fallback spends one whole coin, with change back', recF.inputs.length === 1 && recF.outputs.length === 2);
   ok('nothing was sent for it', cliJson('getrawmempool').length === 0);
