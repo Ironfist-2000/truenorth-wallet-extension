@@ -562,18 +562,90 @@ export function lockTimeFor(when, tip, nowSeconds = Math.floor(Date.now() / 1000
   return t;
 }
 
-/**
- * An unsigned payment that can't be sent before `locktime`, ready to review. It uses confirmed coins only:
- * a coin that's still the change of a waiting payment could vanish if that payment were replaced.
- */
-export function prepareScheduled(state, toAddress, amount, rate, locktime) {
-  const confirmed = { ...state, coins: state.coins.filter((c) => !c.unconfirmed) };
-  const plan = preparePayment(confirmed, toAddress, amount, rate, locktime);
-  return plan;
-}
+// A coin within this much of what a scheduled payment needs is used as it is, without splitting it first.
+const CLOSE_ENOUGH = 100_000n;   // 0.001 NORTH
 
-// Signs a reviewed scheduled payment and keeps it, its coins set aside, until its time. Returns its record.
-export async function schedule(walletId, plan, to, rate) {
+// The smallest coin that covers `needed` on its own, or null.
+const smallestCovering = (coins, needed) => coins.filter((c) => c.amount >= needed).sort((a, b) => (a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : 0))[0] || null;
+
+/**
+ * A payment that can't be sent before `locktime`, ready to review. Coins can only be spent whole, and a
+ * scheduled payment's coins are set aside until it's sent, so it sets aside exactly what it needs:
+ *   - split: a payment to the wallet itself, sent now, breaks the coin(s) into one of exactly the amount plus
+ *     the scheduled fee (which the scheduled payment then spends, without change) and the rest, spendable at
+ *     once. The split is final (not replaceable): replacing it would remove the coin the scheduled payment
+ *     spends.
+ *   - no split, when the smallest coin that covers it is close enough to the amount, for Max, or as the
+ *     `fallback` if the split can't be sent: that coin, its change coming back when the payment is sent.
+ * Confirmed coins only (a waiting payment's change could vanish if that payment were replaced).
+ * Returns { plan, split (or null), aside, fallback }.
+ */
+export function prepareScheduled(wallet, state, toAddress, amount, rate, locktime) {
+  rate = BigInt(rate);
+  const coins = state.coins.filter((c) => !c.unconfirmed);
+  const confirmed = { ...state, coins };
+  const direct = (utxos) => preparePayment({ ...confirmed, coins: utxos }, toAddress, amount, rate, locktime);
+  if (amount === 'max') { const plan = direct(coins); return { plan, split: null, aside: sumIn(plan), fallback: null }; }
+  amount = BigInt(amount);
+  const toScript = scriptFromAddress(toAddress, NET);
+  const needed = amount + rate * BigInt(vsize(1, [toScript]));   // the exact coin: amount + the scheduled fee
+  const single = smallestCovering(coins, needed);
+  const fallback = single ? direct([single]) : direct(coins);
+  // the coins to split: the smallest covering coin, or else the largest until they cover it and the split's fee
+  let chosen = single ? [single] : [];
+  if (!single) {
+    let total = 0n;
+    for (const c of [...coins].sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0))) {
+      chosen.push(c); total += c.amount;
+      if (total >= needed + rate * BigInt(vsize(chosen.length, [toScript, toScript])) + DUST_LIMIT) break;
+    }
+  }
+  // "Empty each address I spend from": the split takes every other coin on those addresses too (into the rest)
+  if (state.wholeAddresses) {
+    const scripts = new Set(chosen.map((c) => bytesToHex(c.script)));
+    chosen = coins.filter((c) => chosen.includes(c) || scripts.has(bytesToHex(c.script)));
+  }
+  const total = chosen.reduce((n, c) => n + c.amount, 0n);
+  const exactKey = state.change;
+  const restKey = key(wallet, 1, exactKey.index + 1);
+  const exactScript = scriptFromAddress(exactKey.address, NET), restScript = scriptFromAddress(restKey.address, NET);
+  const splitFee = rate * BigInt(vsize(chosen.length, [exactScript, restScript]));
+  const rest = total - needed - splitFee;
+  if (single && chosen.length === 1 && single.amount - needed < CLOSE_ENOUGH) return { plan: fallback, split: null, aside: sumIn(fallback), fallback: null };
+  if (rest < DUST_LIMIT) return { plan: fallback, split: null, aside: sumIn(fallback), fallback: null };
+  const splitTx = {
+    version: 2, locktime: 0,
+    inputs: chosen.map((c) => ({ txid: c.txid, vout: c.vout, sequence: 0xfffffffe })),   // final: not replaceable
+    outputs: [{ amount: needed, script: exactScript }, { amount: rest, script: restScript }],
+  };
+  const split = { tx: splitTx, prevouts: chosen.map((c) => ({ amount: c.amount, script: c.script })), keys: chosen.map((c) => c.key), fee: splitFee, change: rest, moved: total };
+  const plan = {
+    tx: { version: 2, locktime, inputs: [{ txid: txid(splitTx), vout: 0, sequence: 0xfffffffd }], outputs: [{ amount, script: toScript }] },
+    prevouts: [{ amount: needed, script: exactScript }], keys: [exactKey], fee: needed - amount, change: 0n,
+  };
+  return { plan, split, aside: needed, fallback };
+}
+const sumIn = (plan) => plan.prevouts.reduce((n, c) => n + c.amount, 0n);
+
+/**
+ * Sends the split first (if any), then signs the scheduled payment and keeps it, its coins set aside, until
+ * its time. If the split can't be sent, the fallback (no split) is scheduled instead. Returns its record,
+ * with fellBack (the reason) when that happened.
+ */
+export async function schedule(walletId, prep, to, rate) {
+  let { plan } = prep;
+  let fellBack = null;
+  if (prep.split) {
+    try {
+      const id = await send(prep.split);
+      // a move within the wallet (shown as one), marked so it isn't offered for speeding up
+      await recordOutgoing(walletId, prep.split, id, prep.plan.keys[0].address, rate);
+      await updateOutgoing(walletId, id, { split: true });
+    } catch (e) {
+      fellBack = String(e.message || e);
+      plan = prep.fallback;
+    }
+  }
   signTransaction(plan.tx, plan.prevouts, plan.keys);
   const id = txid(plan.tx);
   const rec = {
@@ -585,7 +657,7 @@ export async function schedule(walletId, plan, to, rate) {
     outputs: plan.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
   };
   await saveScheduled(walletId, [rec, ...(await scheduled(walletId))]);
-  return rec;
+  return fellBack ? { ...rec, fellBack, aside: sumIn(plan) } : rec;
 }
 
 // Marks a scheduled payment as copied out of the extension (call once the copy has succeeded). From then

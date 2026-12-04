@@ -32,6 +32,7 @@ const tip = () => Number(cli('getblockcount'));
 
 // ---- the stand-in explorer: the light-wallet API, answered from the node
 const used = new Set();
+let refuseNextBroadcast = false;   // the next broadcast fails (to test falling back when the split can't be sent)
 async function utxosOf(addresses) {
   const scan = cliJson('scantxoutset', 'start', JSON.stringify(addresses.map((a) => `addr(${a})`)));
   const height = tip();
@@ -68,6 +69,7 @@ const server = createServer(async (req, res) => {
     if (p.endsWith('/wallet/broadcast')) {
       const body = await new Promise((r) => { let d = ''; req.on('data', (c) => { d += c; }); req.on('end', () => r(d)); });
       const hex = JSON.parse(body).hex;
+      if (refuseNextBroadcast) { refuseNextBroadcast = false; return json({ error: 'the explorer is busy' }, 503); }
       const check = cliJson('testmempoolaccept', JSON.stringify([hex]))[0];
       if (!check.allowed) return json({ error: 'rejected by the node', reason: check['reject-reason'] }, 400);
       return json({ txid: cli('sendrawtransaction', hex) });
@@ -159,21 +161,35 @@ try {
   if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/review.png`, fullPage: true });
   ok('review says scheduling, and when', await until(p, '[data-r-when]', `After block ${lockBlock}`) && (await p.textContent('[data-r-label]')).includes('scheduling'));
   ok('review explains it, Schedule instead of Send', await p.isVisible('[data-r-later]') && await p.isVisible('[data-schedule]') && await p.isHidden('[data-confirm]'));
-  ok('review says how much is set aside, and that the rest comes back', (await p.textContent('[data-r-aside]')).includes('sets aside 512 NORTH'), await p.textContent('[data-r-aside]'));
+  // the smallest coin that covers it: the 507.99... change of the payment above, not a 512 reward
+  ok('review: sets aside exactly the amount and fee, splitting the smallest coin that covers it', /sets aside exactly 10\.0000\d+ NORTH/.test(await p.textContent('[data-r-aside]')) && /first moves 507\.9\d+ NORTH/.test(await p.textContent('[data-r-aside]')), await p.textContent('[data-r-aside]'));
   await p.click('[data-schedule]');
   ok('scheduled', await until(p, '[data-sent-title]', 'Scheduled') && await p.isHidden('[data-sent-txline]'));
   let s = await stored();
   const walletId = s.wallets.list[0].id;
   let rec = s.scheduled[walletId][0];
   ok('kept as a waiting payment with its lock time', rec.status === 'waiting' && rec.locktime === lockBlock && rec.exported === false);
-  ok('nothing was sent to the network', !cliJson('getrawmempool').includes(rec.txid));
+  ok('the scheduled payment itself was not sent', !cliJson('getrawmempool').includes(rec.txid));
+  const splitId = rec.inputs[0].txid;
+  const splitTx = cliJson('getrawtransaction', splitId, 'true');
+  ok('the split was sent at once: a coin into exactly the payment + fee, and the rest', cliJson('getrawmempool').includes(splitId) && splitTx.vout.length === 2 && Math.round(splitTx.vout[0].value * 1e8) === Number(rec.amount) + Number(rec.fee));
+  ok('the split is final (not replaceable)', splitTx.vin.every((i) => i.sequence === 0xfffffffe));
+  ok('the scheduled payment spends exactly that coin, with no change', rec.inputs.length === 1 && rec.inputs[0].vout === 0 && rec.outputs.length === 1);
   const early = cliJson('testmempoolaccept', JSON.stringify([rec.hex]))[0];
   ok(`the node refuses it before block ${lockBlock} (${early['reject-reason']})`, early.allowed === false && early['reject-reason'] === 'non-final');
   ok('its lock time and sequence are what make it wait', (() => { const d = cliJson('decoderawtransaction', rec.hex); return d.locktime === lockBlock && d.vin.every((i) => i.sequence < 0xffffffff); })());
 
   await p.click('[data-tab="history"]');
   await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])');
-  ok('balance: its coins are set aside', await until(p, '[data-pending]', 'set aside for scheduled payments'), await p.textContent('[data-pending]'));
+  ok('balance: exactly the payment is set aside', await until(p, '[data-pending]', `${(Number(rec.amount) + Number(rec.fee)) / 1e8} set aside for scheduled payments`), await p.textContent('[data-pending]'));
+  ok('the split can\'t be sped up', await (async () => {
+    await p.click('[data-tab="history"]');
+    if (!(await until(p, '[data-history] li.pending:not([data-scheduled])'))) return false;
+    await p.click('[data-history] li.pending:not([data-scheduled])');   // (a locator: survives the list being redrawn)
+    const shown = await until(p, '[data-bump-error]', 'can\'t be replaced');
+    await p.click('[data-view="tx"] [data-to="open"]');
+    return shown;
+  })());
   const spendable1 = Number((await p.textContent('[data-spendable]')).replace(/,/g, ''));
   ok('and not counted as spendable', spendable1 < spendable0, `${spendable0} -> ${spendable1}`);
   await p.click('[data-tab="history"]');
@@ -197,6 +213,53 @@ try {
   const got = cliJson('-rpcwallet=core', 'getreceivedbyaddress', payTo);
   ok('mined, and the recipient has exactly 10 NORTH', got === 10, String(got));
 
+  // ---- 2b. for the next block, with the split still unconfirmed when it's due
+  await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])');
+  await p.click('[data-tab="send"]');
+  const nextTo = w('getnewaddress');
+  await p.fill('[data-to-address]', nextTo);
+  await p.fill('[data-amount]', '7');
+  await p.check('[data-later]');
+  await p.click('[data-later-kind="block"]');
+  const nextBlock = tip() + 1;
+  await p.fill('[data-later-block]', String(nextBlock));
+  await p.click('[data-review]');
+  await until(p, '[data-schedule]');
+  await p.click('[data-schedule]');
+  await until(p, '[data-sent-title]', 'Scheduled');
+  const recN = (await stored()).scheduled[walletId].find((r) => r.status === 'waiting');
+  const splitN = recN.inputs[0].txid;
+  cli('prioritisetransaction', splitN, '0', '-100000000');   // keep the split out of the next block
+  mine(1);
+  ok(`block ${nextBlock} mined without the split`, tip() === nextBlock && cliJson('getrawmempool').includes(splitN));
+  await sendDue();
+  ok('due with its split still unconfirmed: sent anyway, as its child', (await stored()).scheduled[walletId].find((r) => r.txid === recN.txid).status === 'sent' && cliJson('getrawmempool').includes(recN.txid));
+  cli('prioritisetransaction', splitN, '0', '100000000');
+  mine(1);
+  ok('both mined together; the recipient has 7 NORTH', cliJson('-rpcwallet=core', 'getreceivedbyaddress', nextTo) === 7 && cliJson('getrawmempool').length === 0);
+
+  // ---- 2c. the split can't be sent: falls back to the smallest coin that covers it
+  await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])');
+  await p.click('[data-tab="send"]');
+  await p.fill('[data-to-address]', w('getnewaddress'));
+  await p.fill('[data-amount]', '6');
+  await p.check('[data-later]');
+  await p.click('[data-later-kind="block"]');
+  await p.fill('[data-later-block]', String(tip() + 50));
+  await p.click('[data-review]');
+  await until(p, '[data-schedule]');
+  refuseNextBroadcast = true;
+  await p.click('[data-schedule]');
+  ok('split refused: still scheduled, and it says what it set aside instead', await until(p, '[data-sent-status]', 'couldn\'t be split first'), await p.textContent('[data-sent-status]'));
+  const recF = (await stored()).scheduled[walletId].find((r) => r.status === 'waiting');
+  ok('the fallback spends one whole coin, with change back', recF.inputs.length === 1 && recF.outputs.length === 2);
+  ok('nothing was sent for it', cliJson('getrawmempool').length === 0);
+  await p.click('[data-tab="history"]');
+  await p.click(`[data-history] li[data-scheduled="${recF.txid}"]`);
+  await until(p, '[data-s-cancel-note]', 'simply deletes');
+  await p.click('[data-s-cancel]');
+  await p.waitForSelector('[data-view="open"]:not([hidden])');
+
   // ---- 3. a date lock, never copied: cancelling just deletes it
   await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])');
   await p.click('[data-tab="send"]');
@@ -218,7 +281,9 @@ try {
   await p.click('[data-s-cancel]');
   await p.waitForSelector('[data-view="open"]:not([hidden])');
   rec2 = (await stored()).scheduled[walletId].find((r) => r.txid === rec2.txid);
-  ok('cancelled without sending anything', rec2.status === 'cancelled' && !rec2.cancelledBy && !cliJson('getrawmempool').length);
+  // (only its split went out, when it was scheduled; the coin it split off is free again)
+  ok('cancelled without sending anything', rec2.status === 'cancelled' && !rec2.cancelledBy && !cliJson('getrawmempool').includes(rec2.txid)
+    && cliJson('getrawmempool').every((id) => id === rec2.inputs[0].txid));
 
   // ---- 4. copied out, then cancelled: the coins move, and the copy can never be sent
   mine(1);

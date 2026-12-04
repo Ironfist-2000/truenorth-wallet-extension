@@ -38,7 +38,9 @@ the background checks your wallets' public addresses and shows a notification an
 while locked. The wallet also opens **in a tab**.
 
 **Send later** schedules a payment for a date or a block: it's signed at once with that lock time (the network
-refuses it before then), its coins are set aside, and the background sends it when the time comes, even while the
+refuses it before then), exactly its amount and fee are set aside (if no coin is that size, a payment to yourself
+splits one now; failing that, the smallest coin that covers it is set aside, its change returning when it's sent),
+and the background sends it when the time comes, even while the
 wallet is locked, as long as the browser is open. Activity lists it at the top, where it can be cancelled or its
 signed transaction copied, to be sent from anywhere later (for example kept with a will; once copied, cancelling
 means moving its coins first).

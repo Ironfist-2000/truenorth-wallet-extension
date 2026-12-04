@@ -28,6 +28,7 @@ let sendAll = false;      // the amount came from Max
 let planRate = null;      // its fee rate, and where it goes
 let planTo = null;
 let planLock = 0;         // a scheduled payment's lock time (0: send now)
+let planPrep = null;      // a scheduled payment's preparation (W.prepareScheduled): its plan, split and fallback
 let pendingWords = null;  // new words being written down and checked (create)
 let pending = null;       // { kind, secret } waiting for a password (create / restore / Core import)
 // How a new wallet is being added: 'first' (no wallets yet: choose a password), 'add' (unlocked:
@@ -682,7 +683,7 @@ q('[data-max]').addEventListener('click', async () => {
     const rate = chosenRate();
     const later = q('[data-later]').checked;
     if (later && tipNow === null) await laterNote();
-    const p = later ? W.prepareScheduled(state, to || state.receive, 'max', rate, laterLockTime()) : W.preparePayment(state, to || state.receive, 'max', rate);
+    const p = later ? W.prepareScheduled(wallet, state, to || state.receive, 'max', rate, laterLockTime()).plan : W.preparePayment(state, to || state.receive, 'max', rate);
     q('[data-amount]').value = fmt(p.tx.outputs[0].amount);
     sendAll = true;
   } catch (e) {
@@ -704,7 +705,8 @@ q('[data-review]').addEventListener('click', async () => {
     if (q('[data-later]').checked) {
       if (tipNow === null) await laterNote();
       planLock = laterLockTime();
-      plan = W.prepareScheduled(state, to, amount, planRate, planLock);
+      planPrep = W.prepareScheduled(wallet, state, to, amount, planRate, planLock);
+      plan = planPrep.plan;
     } else {
       planLock = 0;
       plan = W.preparePayment(state, to, amount, planRate);
@@ -724,11 +726,14 @@ q('[data-review]').addEventListener('click', async () => {
   q('[data-r-label]').textContent = later ? 'You\'re scheduling' : 'You\'re sending';
   q('[data-r-when]').textContent = later ? sendsText(planLock) : '';
   for (const sel of ['[data-r-when]', '[data-r-when-label]', '[data-r-later]', '[data-schedule]']) q(sel).hidden = !later;
-  // coins can't be split until the payment is sent, so whole coins are set aside: say how much, if it's more
-  const aside = plan.prevouts.reduce((n, c) => n + c.amount, 0n);
-  q('[data-r-aside]').textContent = later && aside > sent + plan.fee
-    ? ` It sets aside ${fmt(aside)} NORTH of your coins until then; the ${fmt(aside - sent - plan.fee)} NORTH over comes back to you as change when it's sent.`
-    : '';
+  // what's set aside: exactly the amount and fee (after splitting a coin now), or a whole coin
+  const aside = later ? planPrep.aside : 0n;
+  q('[data-r-aside]').textContent = !later ? ''
+    : planPrep.split
+      ? ` It sets aside exactly ${fmt(aside)} NORTH. To do that it first moves ${fmt(planPrep.split.moved)} NORTH within your wallet now (fee ${fmt(planPrep.split.fee)} NORTH), splitting off that amount; the rest stays spendable.`
+      : aside > sent + plan.fee
+        ? ` It sets aside a ${fmt(aside)} NORTH coin until then; the ${fmt(aside - sent - plan.fee)} NORTH over comes back to you as change when it's sent.`
+        : ` It sets aside ${fmt(aside)} NORTH until then.`;
   q('[data-confirm]').hidden = later;
   // a first payment to an address is where a typo or a look-alike address costs the most
   await loadContacts();
@@ -777,13 +782,14 @@ q('[data-schedule]').addEventListener('click', async () => {
   btn.disabled = true;
   error('[data-confirm-error]');
   try {
-    const rec = await W.schedule(wallet.id, plan, planTo, planRate);
-    plan = null;
+    const rec = await W.schedule(wallet.id, planPrep, planTo, planRate);
+    plan = planPrep = null;
     q('[data-review-box]').hidden = true;
     q('[data-sent]').hidden = false;
     q('[data-sent-title]').textContent = 'Scheduled';
     q('[data-sent-txline]').hidden = true;
-    q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of Activity, where you can copy it or cancel it.`;
+    q('[data-sent-status]').textContent = `${sendsText(rec.locktime)}. You'll find it at the top of Activity, where you can copy it or cancel it.`
+      + (rec.fellBack ? ` The coin couldn't be split first (${rec.fellBack}), so it sets aside ${fmt(rec.aside)} NORTH instead; the rest comes back as change when it's sent.` : '');
     q('[data-contact-name]').value = '';
     q('[data-save-contact]').hidden = contacts.some((c) => c.address === planTo);
     reload();
@@ -999,6 +1005,10 @@ async function showTx({ pending, confirmed, rec }) {
 
 async function prepareBumpView() {
   q('[data-bump]').disabled = true;
+  if (shown.split) {
+    q('[data-bump-fee]').textContent = q('[data-bump-rate]').textContent = '–';
+    return error('[data-bump-error]', 'This move set aside the coin for a scheduled payment, so it can\'t be replaced: the scheduled payment spends exactly this transaction. It confirms like any other.');
+  }
   // speeding a payment up replaces it, which would cancel a later payment that spends its change
   const later = (await W.outgoing(wallet.id)).find((r) => r.status === 'pending' && r.inputs.some((i) => i.txid === shown.txid));
   if (later) {
