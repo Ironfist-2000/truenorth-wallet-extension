@@ -1,6 +1,6 @@
 # Privacy policy: TrueNorth Wallet (Chrome extension)
 
-Last updated: 22 November 2026
+Last updated: 3 December 2026
 
 Also published at https://www.tncoin.xyz/wallet-extension/privacy/ (the address the Chrome Web Store listing uses).
 
