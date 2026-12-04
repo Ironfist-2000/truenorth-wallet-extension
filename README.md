@@ -37,6 +37,19 @@ to an address), and Settings has **change password**, the **auto-lock** time, an
 the background checks your wallets' public addresses and shows a notification and a badge when NORTH arrives, even
 while locked. The wallet also opens **in a tab**.
 
+**Send later** schedules a payment for a date or a block: it's signed at once with that lock time (the network
+refuses it before then), its coins are set aside, and the background sends it when the time comes, even while the
+wallet is locked, as long as the browser is open. Activity lists it at the top, where it can be cancelled or its
+signed transaction copied, to be sent from anywhere later (for example kept with a will; once copied, cancelling
+means moving its coins first).
+
+**Locked coins** (Send > Locked coins) puts an amount out of reach, including your own, until a date or block: the
+network enforces it. A lock is a P2WSH address (`<key> CHECKSIGVERIFY <lock time> CHECKLOCKTIMEVERIFY`, keys at
+`m/88'/coin'/0'/2/i`), because P2QRH addresses can't hold conditions until their v3 upgrade, so it is signed with
+ECDSA and has no route to post-quantum signatures; the app says so before you lock. Once open, *Move to my wallet*
+brings the coins back. Finding a lock again needs the words and its date (midnight UTC) or block: *Find a lock*. Its
+details file gives a TrueNorth Core descriptor, so Core can watch and spend it too.
+
 It can also **import a TrueNorth Core wallet**: paste the output of `listdescriptors true` and the extension takes
 the wallet's master key from its `qrh(...)` descriptors, so it sees and spends the same `north1z…` coins as Core
 (Core's default address type; older types stay in Core). Such a wallet has no recovery words: its backup is the
@@ -88,6 +101,8 @@ Status: in development, not yet published.
     node test/pay-e2e.mjs <truenorth-cli> <regtest datadir>
     node test/wallets-e2e.mjs <truenorth-cli> <regtest datadir>
     node test/features-e2e.mjs <truenorth-cli> <regtest datadir>
+    node test/scheduled-e2e.mjs <truenorthd> <truenorth-cli>
+    node test/locks-e2e.mjs <truenorthd> <truenorth-cli>
     node test/keys-test.mjs
 
 Drives the real extension in Chromium against a regtest node (wallet `core`) and an explorer on 127.0.0.1:3399:
@@ -96,6 +111,10 @@ restore. `core-import-e2e.mjs` makes a fresh Core wallet with coins 35 addresses
 20-address look-ahead; Core wallets get 100) and on a Taproot address, imports it, spends from the extension and
 checks Core sees the spend. `pay-e2e.mjs` runs a test shop page through window.truenorth and payment links: pay,
 reject, close, busy, no amount, a bad request, a locked wallet, and a page trying to call it without a click.
+`scheduled-e2e.mjs` and `locks-e2e.mjs` start their own regtest node and a stand-in explorer (port 3499) that
+answers from it, so the node's own rules decide: a scheduled payment refused before its lock time and sent by the
+background at it, both ways of cancelling, a lock not movable before its block and moved at it, a date lock, its
+Core descriptor, and finding a lock from its date.
 
 ## Security notes
 

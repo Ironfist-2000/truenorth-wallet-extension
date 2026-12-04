@@ -19,6 +19,10 @@ analytics and no tracking. This page says what it keeps, what it sends, and to w
 - **Public information**: wallet names, each wallet's public addresses, your address book, your settings,
   and a record of payments the extension sent (amounts, recipient addresses, fees and transaction ids),
   so pending payments can be shown and sped up.
+- **Scheduled payments**: each one's signed transaction, until it's sent or cancelled. It's kept
+  unencrypted, as it needs no key to send: anyone who could read the extension's storage could send it
+  too, but only to its recipient and not before its time, which is what it's for.
+- **Locked coins**: each lock's address, lock time and number (public details; no key).
 
 Removing a wallet, or uninstalling the extension, deletes what it kept. Your NORTH stays on the
 blockchain; your recovery words or private key bring the wallet back.
@@ -32,7 +36,9 @@ instead. To show balances and history, find your coins and send payments, it sen
 
 - your wallets' **public addresses** (when you open a wallet, and, if "Notify me when NORTH arrives" is on,
   every 2 minutes from the background, even while the wallet is locked);
-- **signed transactions** you approve, to be passed to the TrueNorth network;
+- **signed transactions** you approve, to be passed to the TrueNorth network, including scheduled payments,
+  which the background sends when their time comes (checking every 2 minutes, even while locked);
+- the addresses of your **locked coins**, to show them and to find a lock again;
 - requests for fee rates and the status of transactions.
 
 Like any web server, the server sees the IP address your requests come from. It does not receive your
