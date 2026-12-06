@@ -52,6 +52,10 @@ ECDSA and has no route to post-quantum signatures; the app says so before you lo
 brings the coins back. Finding a lock again needs the words and its date (midnight UTC) or block: *Find a lock*. Its
 details file gives a TrueNorth Core descriptor, so Core can watch and spend it too.
 
+A **permanent address** (Settings) is one address of the wallet that payments return their change to, so its
+balance stays in one place, for example when the address is published. With one set, sending offers "Return the
+change to my permanent address", ticked by default (it must be one of the wallet's own addresses).
+
 It can also **import a TrueNorth Core wallet**: paste the output of `listdescriptors true` and the extension takes
 the wallet's master key from its `qrh(...)` descriptors, so it sees and spends the same `north1z…` coins as Core
 (Core's default address type; older types stay in Core). Such a wallet has no recovery words: its backup is the
@@ -105,6 +109,7 @@ Status: in development, not yet published.
     node test/features-e2e.mjs <truenorth-cli> <regtest datadir>
     node test/scheduled-e2e.mjs <truenorthd> <truenorth-cli>
     node test/locks-e2e.mjs <truenorthd> <truenorth-cli>
+    node test/permanent-e2e.mjs <truenorthd> <truenorth-cli>
     node test/keys-test.mjs
 
 Drives the real extension in Chromium against a regtest node (wallet `core`) and an explorer on 127.0.0.1:3399:

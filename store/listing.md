@@ -26,6 +26,7 @@ Main features:
 • Send with a slow, normal or fast fee, review before you pay, and speed up a stuck payment
 • Send later: schedule a payment for a date or block, sent automatically when the time comes
 • Locked coins: put NORTH out of reach, even your own, until a date or block, enforced by the network
+• A permanent address: return your change to one address of yours, so its balance stays in one place
 • Receive to a fresh P2QRH address, with a QR code
 • Several wallets under one password, an address book, and a notice when NORTH arrives
 • Import a TrueNorth Core wallet, or restore one from its 12 words (the same words open the tncoin.xyz web wallet and Northbound)
