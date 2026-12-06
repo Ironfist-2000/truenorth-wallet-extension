@@ -215,3 +215,7 @@ input[type="datetime-local"] { color-scheme: light dark; }
 [data-view="locks"] .card { display: grid; gap: 10px; }
 .activity .lock-actions { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
 input[type="date"] { color-scheme: light dark; }
+
+/* permanent address: a long address wraps, and the picker never widens the page */
+[data-perm-current] { overflow-wrap: anywhere; word-break: break-all; }
+[data-perm-select] { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }

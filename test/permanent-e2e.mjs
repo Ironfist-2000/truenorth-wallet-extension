@@ -149,6 +149,9 @@ try {
   await p.selectOption('[data-perm-select]', addr0);
   await p.click('[data-perm-form] button[type="submit"]');
   ok('set from the list, and shown', await until(p, '[data-perm-current]', addr0));
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/perm-settings.png`, fullPage: true });
+  ok('the Settings page stays within the popup\'s width', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    String(await p.evaluate(() => `${document.documentElement.scrollWidth} > ${window.innerWidth}`)));
   await p.click('[data-view="settings"] [data-to="open"]');
   await reopen();
 
