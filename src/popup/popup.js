@@ -20,6 +20,8 @@ const loadServer = async () => {
 const q = (sel) => document.querySelector(sel);
 const fmt = (m) => formatNorth(m);
 const NOT_ENOUGH = 'Not enough NORTH for this amount plus the network fee.';
+const sendError = (msg) => (/enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
+let permanent = null;   // the wallet's permanent address (W.permanentAddress), or null
 
 let wallet = null;        // { id, kind, secret, master, keys } while open
 let state = null;         // the last refresh
@@ -464,6 +466,8 @@ async function reloadOnce() {
     return;
   }
   setCopyEnabled();
+  permanent = await W.permanentAddress(wallet.id);
+  q('[data-to-permanent-row]').hidden = !permanent;
   const b = state.balance;
   q('[data-spendable]').textContent = fmt(b.spendable);   // includes change from your own payments, spendable at once
   const parts = [];
@@ -626,6 +630,7 @@ function resetSend() {
   q('[data-sent]').hidden = true;
   q('[data-later]').checked = false;
   q('[data-later-box]').hidden = true;
+  q('[data-to-permanent]').checked = true;   // ticked by default when a permanent address is set
   q('[data-later-block]').value = '';
   planLock = 0;
 }
@@ -712,6 +717,7 @@ q('[data-max]').addEventListener('click', async () => {
 });
 q('[data-amount]').addEventListener('input', () => { sendAll = false; });
 
+
 q('[data-review]').addEventListener('click', async () => {
   if (!state) return;
   error('[data-send-error]');
@@ -722,18 +728,18 @@ q('[data-review]').addEventListener('click', async () => {
     if (!rates) await loadRates();
     planRate = chosenRate();
     amount = sendAll ? 'max' : parseNorth(q('[data-amount]').value);
+    const changeAddress = permanent && q('[data-to-permanent]').checked ? permanent : null;
     if (q('[data-later]').checked) {
       if (tipNow === null) await laterNote();
       planLock = laterLockTime();
-      planPrep = W.prepareScheduled(wallet, state, to, amount, planRate, planLock);
+      planPrep = W.prepareScheduled(wallet, state, to, amount, planRate, planLock, { changeAddress });
       plan = planPrep.plan;
     } else {
       planLock = 0;
-      plan = W.preparePayment(state, to, amount, planRate);
+      plan = W.preparePayment(state, to, amount, planRate, 0, { changeAddress });
     }
   } catch (e) {
-    const msg = String(e.message || e);
-    return error('[data-send-error]', /enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
+    return error('[data-send-error]', sendError(String(e.message || e)));
   }
   const sent = plan.tx.outputs[0].amount;
   if (sendAll) q('[data-amount]').value = fmt(sent);
@@ -742,6 +748,11 @@ q('[data-review]').addEventListener('click', async () => {
   q('[data-r-fee]').textContent = `${fmt(plan.fee)} NORTH (${planRate} per vbyte)`;
   q('[data-r-fee-warn]').hidden = !W.isLargeFee(plan.fee, sent);
   q('[data-r-total]').textContent = `${fmt(sent + plan.fee)} NORTH`;
+  // where the change goes, when it's returned to the permanent address (a scheduled split's rest, or the change)
+  const back = permanent && q('[data-to-permanent]').checked && !sendAll
+    ? (planPrep?.split && planLock ? planPrep.split.tx.outputs[1] : plan.change > 0n ? plan.tx.outputs[1] : null) : null;
+  q('[data-r-change]').textContent = back ? `${fmt(back.amount)} NORTH back to your permanent address ${permanent.slice(0, 10)}…${permanent.slice(-6)}` : '';
+  q('[data-r-change]').hidden = q('[data-r-change-label]').hidden = !back;
   const later = planLock > 0;
   q('[data-r-label]').textContent = later ? 'You\'re scheduling' : 'You\'re sending';
   q('[data-r-when]').textContent = !later ? '' : W.isTimeLock(planLock) ? `${sendsText(planLock)} (${fromNow(planLock)})` : sendsText(planLock);
@@ -1397,6 +1408,45 @@ async function renderContacts() {
   }));
 }
 
+// ---- permanent address
+async function renderPermanent() {
+  permanent = await W.permanentAddress(wallet.id);
+  const cur = q('[data-perm-current]');
+  cur.textContent = permanent ? `Now: ${permanent}` : '';
+  cur.hidden = !permanent;
+  q('[data-perm-clear]').hidden = !permanent;
+  const sel = q('[data-perm-select]');
+  const list = state ? W.walletAddresses(state) : [];
+  sel.replaceChildren(
+    Object.assign(document.createElement('option'), { value: '', textContent: 'Choose one of this wallet’s addresses' }),
+    ...list.map((a) => Object.assign(document.createElement('option'), {
+      value: a.address, textContent: `${a.address.slice(0, 12)}…${a.address.slice(-6)} · ${fmt(a.amount)} NORTH${a.address === state.receive ? ' (receive address)' : ''}`,
+    })),
+  );
+  sel.value = list.some((a) => a.address === permanent) ? permanent : '';
+  q('[data-perm-input]').value = '';
+  error('[data-perm-error]');
+}
+q('[data-perm-select]').addEventListener('change', () => { q('[data-perm-input]').value = ''; });
+q('[data-perm-form]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const typed = q('[data-perm-input]').value.trim();
+  const choice = typed || q('[data-perm-select]').value;
+  if (!choice) return error('[data-perm-error]', 'Choose or paste one of this wallet’s addresses.');
+  try {
+    await W.setPermanentAddress(wallet.id, wallet, choice);
+  } catch (err) {
+    return error('[data-perm-error]', String(err.message || err));
+  }
+  await renderPermanent();
+  reload();
+});
+q('[data-perm-clear]').addEventListener('click', async () => {
+  await W.setPermanentAddress(wallet.id, wallet, '');
+  await renderPermanent();
+  reload();
+});
+
 q('[data-contact-add]').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
@@ -1449,6 +1499,7 @@ async function resetSettings() {
   error('[data-cp-error]');
   q('[data-cp-done]').hidden = true;
   renderContacts();
+  renderPermanent();
   q('[data-settings-for]').textContent = `For ${q('[data-name]').textContent}`;
   q('[data-backup-title]').textContent = core ? 'Private key' : 'Recovery words';
   q('[data-backup-note]').textContent = core

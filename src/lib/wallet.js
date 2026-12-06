@@ -5,6 +5,7 @@
 // the API is called directly instead of through the site.
 import { deriveFromWords, wordsAreValid, normalizeWords, coreRestoreCommands, coreDescriptors, descriptorChecksum, addressFromXonly } from './northkeys.js';
 import { schnorr } from '@noble/curves/secp256k1.js';
+import { bech32, bech32m } from '@scure/base';
 import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
@@ -512,8 +513,13 @@ export function prepareBump(rec, wallet, rate) {
 }
 
 // An unsigned payment, ready to review. amount is miettes, or 'max' for everything spendable.
-export function preparePayment(state, toAddress, amount, rate, locktime = 0) {
+/**
+ * An unsigned payment, ready to review. amount is miettes, or 'max' for everything spendable. changeAddress
+ * (the wallet's permanent address) receives the change instead of a new change address.
+ */
+export function preparePayment(state, toAddress, amount, rate, locktime = 0, { changeAddress = null } = {}) {
   const toScript = scriptFromAddress(toAddress, NET);
+  if (changeAddress) state = { ...state, change: { address: changeAddress } };
   if (amount === 'max') {
     const total = state.coins.reduce((n, c) => n + c.amount, 0n);
     const fee = rate * BigInt(vsize(state.coins.length, [toScript]));
@@ -521,6 +527,50 @@ export function preparePayment(state, toAddress, amount, rate, locktime = 0) {
     if (amount < DUST_LIMIT) throw new Error('funds');
   }
   return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses, locktime });
+}
+
+// ---------------------------------------------------------------- the permanent address
+//
+// One address of the wallet that payments can send their change back to (a ticked box when sending), so
+// its balance stays in one place, for example when the address is published somewhere. Kept per wallet in
+// chrome.storage.local (public data). It must be one of the wallet's own addresses: change sent anywhere
+// else would be lost.
+
+const PERMANENT = 'permanent';
+
+export async function permanentAddress(walletId) {
+  const { [PERMANENT]: all = {} } = await chrome.storage.local.get(PERMANENT);
+  return all[walletId] || null;
+}
+
+// Sets (or, with an empty value, clears) the permanent address. Throws unless it's this wallet's.
+export async function setPermanentAddress(walletId, wallet, address) {
+  const { [PERMANENT]: all = {} } = await chrome.storage.local.get(PERMANENT);
+  const addr = String(address || '').trim().toLowerCase();
+  if (!addr) {
+    delete all[walletId];
+  } else {
+    scriptFromAddress(addr, NET);   // throws if it isn't an address of this network
+    if (!wallet.keys.has(addr)) throw new Error('That isn\'t one of this wallet\'s addresses. Change sent there would be lost, so only this wallet\'s own addresses can be used.');
+    all[walletId] = addr;
+  }
+  await chrome.storage.local.set({ [PERMANENT]: all });
+  return all[walletId] || null;
+}
+
+// The wallet's addresses that have been used, and its receive address, with what's spendable on each.
+export function walletAddresses(state) {
+  const totals = new Map();
+  for (const c of state.coins) totals.set(c.key.address, (totals.get(c.key.address) || 0n) + c.amount);
+  return [...new Set([...state.used, state.receive])].map((address) => ({ address, amount: totals.get(address) || 0n }));
+}
+
+// The address of one of this network's output scripts (for showing where change goes).
+export function addressOf(script) {
+  const program = script.slice(2);
+  const version = script[0] === 0 ? 0 : script[0] - 0x50;
+  const enc = version === 0 ? bech32 : bech32m;
+  return enc.encode(NET.hrp, [version, ...enc.toWords(program)], 120);
 }
 
 // Signs the reviewed payment and sends it; returns its transaction id.
@@ -580,10 +630,11 @@ const smallestCovering = (coins, needed) => coins.filter((c) => c.amount >= need
  * Confirmed coins only (a waiting payment's change could vanish if that payment were replaced).
  * Returns { plan, split (or null), aside, fallback }.
  */
-export function prepareScheduled(wallet, state, toAddress, amount, rate, locktime) {
+export function prepareScheduled(wallet, state, toAddress, amount, rate, locktime, { changeAddress = null } = {}) {
   rate = BigInt(rate);
   const coins = state.coins.filter((c) => !c.unconfirmed);
-  const confirmed = { ...state, coins };
+  // the split's rest, or the fallback's change, goes to the permanent address if asked
+  const confirmed = { ...state, coins, ...(changeAddress ? { change: { address: changeAddress } } : {}) };
   const direct = (utxos) => preparePayment({ ...confirmed, coins: utxos }, toAddress, amount, rate, locktime);
   if (amount === 'max') { const plan = direct(coins); return { plan, split: null, aside: sumIn(plan), fallback: null }; }
   amount = BigInt(amount);
@@ -608,7 +659,7 @@ export function prepareScheduled(wallet, state, toAddress, amount, rate, locktim
   const total = chosen.reduce((n, c) => n + c.amount, 0n);
   const exactKey = state.change;
   const restKey = key(wallet, 1, exactKey.index + 1);
-  const exactScript = scriptFromAddress(exactKey.address, NET), restScript = scriptFromAddress(restKey.address, NET);
+  const exactScript = scriptFromAddress(exactKey.address, NET), restScript = scriptFromAddress(changeAddress || restKey.address, NET);
   const splitFee = rate * BigInt(vsize(chosen.length, [exactScript, restScript]));
   const rest = total - needed - splitFee;
   if (single && chosen.length === 1 && single.amount - needed < CLOSE_ENOUGH) return { plan: fallback, split: null, aside: sumIn(fallback), fallback: null };

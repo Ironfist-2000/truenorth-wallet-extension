@@ -40,7 +40,7 @@ export async function updateScheduled(walletId, id, patch) {
 // A removed wallet's records go with it: a scheduled payment of a wallet that's gone isn't sent. (Its locks
 // can be found again from its words and their lock times: wallet.js findLock.)
 export async function forgetWallet(walletId) {
-  for (const name of [OUTGOING, SCHEDULED, LOCKS]) {
+  for (const name of [OUTGOING, SCHEDULED, LOCKS, 'permanent']) {
     const { [name]: all = {} } = await chrome.storage.local.get(name);
     if (walletId in all) { delete all[walletId]; await chrome.storage.local.set({ [name]: all }); }
   }

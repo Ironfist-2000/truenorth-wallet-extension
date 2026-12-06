@@ -208,6 +208,7 @@
             <label data-fee-custom-row hidden>Miettes per vbyte<input type="text" data-fee-custom inputmode="numeric" autocomplete="off" placeholder="2" /></label>
             <span class="muted small" data-fee-note></span>
           </div>
+          <label class="check" data-to-permanent-row hidden><input type="checkbox" data-to-permanent checked /> Return the change to my permanent address</label>
           <div class="later">
             <label class="check"><input type="checkbox" data-later /> Send later</label>
             <div class="stack" data-later-box hidden>
@@ -230,6 +231,7 @@
             <dt>To</dt><dd class="mono" data-r-to></dd>
             <dt>Network fee</dt><dd data-r-fee></dd>
             <dt>Total</dt><dd class="strong" data-r-total></dd>
+            <dt data-r-change-label hidden>Change</dt><dd class="mono small" data-r-change hidden></dd>
             <dt data-r-when-label hidden>Sends</dt><dd data-r-when hidden></dd>
           </dl>
           <p class="warn" data-r-later hidden>The wallet will send this payment at the chosen time or block height (the fee is set now). If the browser is closed before then, the payment will go out the next time you open it. Until then, you can cancel it under “Activity”.<span data-r-aside></span></p>
@@ -390,6 +392,20 @@
           <input type="text" data-contact-add-address class="mono" placeholder="north1z…" aria-label="Address" spellcheck="false" autocomplete="off" />
           <p class="error" data-contact-add-error hidden></p>
           <button class="btn small" type="submit">Add to address book</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Permanent address</h2>
+        <p class="muted small">One address of this wallet that payments can return their change to, so its balance stays in one place, for example when you've published the address. With one set, sending offers to return the change to it (ticked unless you untick it). Returning change to the same address links those payments publicly.</p>
+        <p class="mono small" data-perm-current hidden></p>
+        <form class="stack" data-perm-form>
+          <select data-perm-select aria-label="Choose one of this wallet's addresses"></select>
+          <input type="text" data-perm-input class="mono" placeholder="or paste one of this wallet's addresses" aria-label="Permanent address" spellcheck="false" autocomplete="off" />
+          <p class="error" data-perm-error hidden></p>
+          <div class="bar">
+            <button class="btn small" type="button" data-perm-clear hidden>Remove</button>
+            <button class="btn small primary" type="submit">Use this address</button>
+          </div>
         </form>
       </div>
       <div class="card">
