@@ -256,6 +256,7 @@
           <button class="btn" type="button" data-send-another>Send another payment</button>
         </div>
         <button class="btn ghost small" type="button" data-to-locks><svg class="ic sm"><use href="#i-lock" /></svg> Locked coins</button>
+        <button class="btn ghost small" type="button" data-to-escrow><svg class="ic sm"><use href="#i-book" /></svg> Escrow</button>
       </div>
 
       <div class="pane" data-pane="history">
@@ -341,6 +342,75 @@
         <input type="text" data-find-block inputmode="numeric" autocomplete="off" placeholder="Block number" aria-label="The lock's block" hidden />
         <p class="muted small" data-find-result hidden></p>
         <button class="btn" type="button" data-find>Find</button>
+      </div>
+    </section>
+
+    <section class="flow" data-view="escrow" hidden>
+      <div class="subhead"><button class="icon" type="button" data-to="open" aria-label="Back"><svg class="ic"><use href="#i-back" /></svg></button><h1>Escrow</h1></div>
+      <p class="muted small">Coins held by three people, such as a buyer, a seller and someone they both trust. Any two of them can pay the coins out; nobody can alone.</p>
+      <p class="warn small">An escrow uses an older address type (P2WSH, signed with ECDSA), because TrueNorth's quantum-resistant P2QRH addresses can't hold conditions until their next upgrade.</p>
+
+      <div class="card">
+        <h2>Your escrow key</h2>
+        <p class="muted small">Share it with the other two people. It's public: it can't spend anything by itself.</p>
+        <p class="mono small" data-e-mykey></p>
+        <button class="btn small" type="button" data-e-copykey>Copy my escrow key</button>
+      </div>
+
+      <h2>Your escrows</h2>
+      <ul class="activity" data-escrows></ul>
+      <p class="muted small" data-escrows-empty hidden>No escrows in this wallet yet.</p>
+      <p class="error" data-e-error hidden></p>
+
+      <div class="card" data-e-pay hidden>
+        <h2>Pay out of <span data-e-pay-name></span></h2>
+        <label>To<input type="text" data-e-to class="mono" placeholder="north1z…" autocomplete="off" spellcheck="false" /></label>
+        <label>Amount
+          <span class="amount-field"><input type="text" data-e-amount inputmode="decimal" autocomplete="off" placeholder="0.0" /><span class="unit">NORTH</span><button class="chip" type="button" data-e-max>Max</button></span>
+        </label>
+        <p class="muted small">Whatever isn't paid out stays in the escrow. This signs it with your key; then send the request below to one of the other two, who checks it and signs to send it.</p>
+        <p class="error" data-e-pay-error hidden></p>
+        <div class="bar"><button class="btn" type="button" data-e-pay-cancel>Back</button><button class="btn primary" type="button" data-e-pay-go>Sign and make the request</button></div>
+        <div data-e-request-box hidden>
+          <p class="strong small" data-e-request-sum></p>
+          <textarea data-e-request rows="4" readonly class="mono small"></textarea>
+          <button class="btn small" type="button" data-e-copyreq>Copy the request</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Sign a request</h2>
+        <p class="muted small">Someone in one of your escrows sent you a payout request? Paste it to check it and sign.</p>
+        <textarea data-e-req-in rows="3" class="mono small" placeholder="truenorth-escrow-request:…" spellcheck="false"></textarea>
+        <p class="error" data-e-req-error hidden></p>
+        <button class="btn" type="button" data-e-req-read>Check the request</button>
+        <div data-e-review hidden>
+          <dl class="rows" data-e-review-rows></dl>
+          <p class="warn small">Signing sends this payment now. Check the address and amount with the person who asked.</p>
+          <button class="btn primary" type="button" data-e-sign>Sign and send</button>
+        </div>
+        <p class="muted small" data-e-sent hidden></p>
+      </div>
+
+      <div class="card">
+        <h2>New escrow</h2>
+        <form class="stack" data-e-create>
+          <input type="text" data-e-label maxlength="40" placeholder="Name, e.g. Car sale" aria-label="Escrow name" />
+          <input type="text" data-e-key1 class="mono" placeholder="Second person's escrow key (02… or 03…)" aria-label="Second person's escrow key" spellcheck="false" autocomplete="off" />
+          <input type="text" data-e-key2 class="mono" placeholder="Third person's escrow key" aria-label="Third person's escrow key" spellcheck="false" autocomplete="off" />
+          <p class="error" data-e-create-error hidden></p>
+          <button class="btn small primary" type="submit">Create the escrow</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Add an escrow</h2>
+        <p class="muted small">Someone made an escrow with your key? Paste its details to add it here.</p>
+        <form class="stack" data-e-add>
+          <textarea data-e-details rows="3" class="mono small" placeholder="truenorth-escrow:…" spellcheck="false"></textarea>
+          <p class="error" data-e-add-error hidden></p>
+          <button class="btn small" type="submit">Add the escrow</button>
+        </form>
       </div>
     </section>
 

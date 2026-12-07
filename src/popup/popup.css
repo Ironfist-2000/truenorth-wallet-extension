@@ -211,6 +211,10 @@ body.full [data-expand] { display: none !important; }
 .segmented.two { grid-template-columns: repeat(2, 1fr); }
 input[type="datetime-local"] { color-scheme: light dark; }
 
+/* escrow */
+[data-view="escrow"] .card { display: grid; gap: 10px; }
+[data-e-mykey], [data-e-request] { overflow-wrap: anywhere; word-break: break-all; }
+
 /* locked coins */
 [data-view="locks"] .card { display: grid; gap: 10px; }
 .activity .lock-actions { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; }

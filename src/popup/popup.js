@@ -1313,6 +1313,140 @@ q('[data-find]').addEventListener('click', async () => {
   }
 });
 
+// ---------------------------------------------------------------- escrow
+
+let escrowsShown = [];
+let payingFrom = null;     // the escrow being paid out of
+let review = null;         // a request read for signing
+
+q('[data-to-escrow]').addEventListener('click', async () => {
+  show('escrow');
+  q('[data-e-mykey]').textContent = W.myEscrowKey(wallet);
+  q('[data-e-pay]').hidden = true;
+  for (const sel of ['[data-e-review]', '[data-e-sent]']) q(sel).hidden = true;
+  for (const sel of ['[data-e-error]', '[data-e-req-error]', '[data-e-create-error]', '[data-e-add-error]']) error(sel);
+  await renderEscrows();
+});
+
+const copyText = async (text, btn, done) => {
+  try { await navigator.clipboard.writeText(text); const was = btn.textContent; btn.textContent = done; setTimeout(() => { btn.textContent = was; }, 1500); }
+  catch (e) { error('[data-e-error]', `Couldn't copy (${String(e.message || e)}).`); }
+};
+q('[data-e-copykey]').addEventListener('click', (e) => copyText(W.myEscrowKey(wallet), e.target, 'Copied'));
+
+async function renderEscrows() {
+  const mine = session;
+  let list;
+  try { list = await W.escrowBalances(wallet.id); } catch (e) { return error('[data-e-error]', `Can't load your escrows right now (${String(e.message || e)}).`); }
+  if (mine !== session) return;
+  escrowsShown = list;
+  q('[data-escrows-empty]').hidden = list.length > 0;
+  q('[data-escrows]').replaceChildren(...list.map((x) => {
+    const li = document.createElement('li');
+    li.dataset.escrow = x.address;
+    const kind = Object.assign(document.createElement('span'), { className: 'kind' });
+    kind.innerHTML = '<svg class="ic"><use href="#i-book" /></svg>';   // our own markup
+    const what = Object.assign(document.createElement('span'), { className: 'what' });
+    what.append(Object.assign(document.createElement('span'), { className: 't', textContent: x.label || 'Escrow' }),
+      Object.assign(document.createElement('span'), { className: 'when mono', textContent: `${x.address.slice(0, 12)}…${x.address.slice(-6)}` }));
+    const amount = Object.assign(document.createElement('span'), { className: 'num', textContent: fmt(x.total) });
+    const actions = Object.assign(document.createElement('span'), { className: 'lock-actions' });
+    const btn = (text, fn, attr) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn small', textContent: text }); if (attr) b.dataset[attr] = x.address; b.addEventListener('click', (e) => fn(e.target)); return b; };
+    actions.append(
+      btn('Copy address', (b) => copyText(x.address, b, 'Copied'), 'eCopyAddr'),
+      btn('Copy details', (b) => copyText(W.escrowDetails(x), b, 'Copied'), 'eCopyDetails'),
+      ...(x.total > 0n ? [btn('Pay out', () => startPayout(x), 'ePayout')] : []),
+    );
+    li.append(kind, what, amount, actions);
+    return li;
+  }));
+}
+
+function startPayout(x) {
+  payingFrom = x;
+  q('[data-e-pay-name]').textContent = x.label || 'the escrow';
+  q('[data-e-to]').value = q('[data-e-amount]').value = '';
+  q('[data-e-request-box]').hidden = true;
+  error('[data-e-pay-error]');
+  q('[data-e-pay]').hidden = false;
+  q('[data-e-to]').focus();
+}
+q('[data-e-pay-cancel]').addEventListener('click', () => { payingFrom = null; q('[data-e-pay]').hidden = true; });
+q('[data-e-max]').addEventListener('click', async () => {
+  if (!payingFrom) return;
+  try {
+    if (!rates) await loadRates();
+    const p = W.prepareEscrowPayout(wallet, payingFrom, q('[data-e-to]').value.trim() || state.receive, 'max', rates.normal);
+    q('[data-e-amount]').value = fmt(p.amount);
+  } catch (e) { error('[data-e-pay-error]', /funds/i.test(String(e.message)) ? NOT_ENOUGH : String(e.message || e)); }
+});
+q('[data-e-pay-go]').addEventListener('click', async () => {
+  if (!payingFrom) return;
+  error('[data-e-pay-error]');
+  touchSession();
+  try {
+    if (!rates) await loadRates();
+    const p = W.prepareEscrowPayout(wallet, payingFrom, q('[data-e-to]').value.trim().toLowerCase(), parseNorth(q('[data-e-amount]').value), rates.normal);
+    q('[data-e-request]').value = p.request;
+    q('[data-e-request-sum]').textContent = `Pays ${fmt(p.amount)} NORTH (fee ${fmt(p.fee)} NORTH)${p.change > 0n ? `; ${fmt(p.change)} NORTH stays in the escrow` : ''}. Signed by you: send this request to one of the other two.`;
+    q('[data-e-request-box]').hidden = false;
+  } catch (e) { error('[data-e-pay-error]', /funds/i.test(String(e.message)) ? NOT_ENOUGH : String(e.message || e)); }
+});
+q('[data-e-copyreq]').addEventListener('click', (e) => copyText(q('[data-e-request]').value, e.target, 'Copied'));
+
+q('[data-e-req-read]').addEventListener('click', async () => {
+  error('[data-e-req-error]');
+  q('[data-e-review]').hidden = q('[data-e-sent]').hidden = true;
+  try {
+    review = await W.readEscrowRequest(wallet.id, wallet, q('[data-e-req-in]').value);
+  } catch (e) { review = null; return error('[data-e-req-error]', String(e.message || e)); }
+  const dl = q('[data-e-review-rows]');
+  const row = (k, v, mono) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v, className: mono ? 'mono small' : '' })];
+  dl.replaceChildren(
+    ...row('Escrow', review.escrow.label || review.escrow.address),
+    ...review.pays.flatMap((x) => [...row('Pays', `${fmt(x.amount)} NORTH`), ...row('To', x.address, true)]),
+    ...row('Stays in the escrow', `${fmt(review.change)} NORTH`),
+    ...row('Network fee', `${fmt(review.fee)} NORTH`),
+  );
+  q('[data-e-review]').hidden = false;
+});
+q('[data-e-sign]').addEventListener('click', async (e) => {
+  if (!review) return;
+  e.target.disabled = true;
+  error('[data-e-req-error]');
+  try {
+    const id = await W.signAndSendEscrowRequest(wallet, review);
+    q('[data-e-review]').hidden = true;
+    q('[data-e-sent]').textContent = `Sent: transaction ${id.slice(0, 16)}…`;
+    q('[data-e-sent]').hidden = false;
+    q('[data-e-req-in]').value = '';
+    review = null;
+    setTimeout(renderEscrows, 3000);
+  } catch (err) {
+    const why = String(err.message || err);
+    error('[data-e-req-error]', /missing-inputs|inputs-missingorspent|conflict/i.test(why)
+      ? 'These coins have already been paid out of the escrow, so this request can\'t be sent.' : why);
+  } finally { e.target.disabled = false; }
+});
+
+q('[data-e-create]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await W.createEscrow(wallet.id, wallet, [q('[data-e-key1]').value, q('[data-e-key2]').value], q('[data-e-label]').value);
+  } catch (err) { return error('[data-e-create-error]', String(err.message || err)); }
+  error('[data-e-create-error]');
+  q('[data-e-key1]').value = q('[data-e-key2]').value = q('[data-e-label]').value = '';
+  await renderEscrows();
+});
+q('[data-e-add]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await W.addEscrowFromDetails(wallet.id, wallet, q('[data-e-details]').value); }
+  catch (err) { return error('[data-e-add-error]', String(err.message || err)); }
+  error('[data-e-add-error]');
+  q('[data-e-details]').value = '';
+  await renderEscrows();
+});
+
 // ---------------------------------------------------------------- scheduled payment details
 
 let shownScheduled = null;

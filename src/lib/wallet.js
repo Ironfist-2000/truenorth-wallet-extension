@@ -10,11 +10,12 @@ import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
 import { serverUrl } from './server.js';
-import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks } from './records.js';
+import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks, escrows, saveEscrows } from './records.js';
+import * as E from './escrow.js';
 import { lockKey, lockScript, lockAddress, lockDescriptor, spendLock } from './lock.js';
 import { release, isTimeLock, LOCKTIME_THRESHOLD } from './scheduled.js';
 
-export { outgoing, scheduled, locks };
+export { outgoing, scheduled, locks, escrows };
 
 // Unused addresses in a row before we stop looking: BIP-44's usual 20 for a words wallet; 100 for a
 // Core wallet, which hands out addresses from a 1,000-key pool and can leave long unused runs.
@@ -527,6 +528,124 @@ export function preparePayment(state, toAddress, amount, rate, locktime = 0, { c
     if (amount < DUST_LIMIT) throw new Error('funds');
   }
   return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses, locktime });
+}
+
+// ---------------------------------------------------------------- escrow (escrow.js)
+//
+// 2 of 3 people hold the coins. Each wallet has one escrow key (m/88'/<coin>'/0'/4/0), shared as hex. An escrow
+// is made from three keys; its "details" text lets the other two add the same escrow. A payout is prepared and
+// signed by one, sent to another as a "request" text, checked, signed and broadcast by them.
+
+const DETAILS = 'truenorth-escrow:';
+const REQUEST = 'truenorth-escrow-request:';
+const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (t) => decodeURIComponent(escape(atob(t.replace(/-/g, '+').replace(/_/g, '/'))));
+
+export const myEscrowKey = (wallet) => bytesToHex(E.escrowKey(wallet.master, NET).publicKey);
+
+async function keepEscrow(walletId, keys, label) {
+  const script = E.escrowScript(keys);
+  const escrow = { address: E.escrowAddress(script, NET), label: String(label || '').trim().slice(0, 40), script: bytesToHex(script),
+    keys: keys.map(bytesToHex).sort(), created: Math.floor(Date.now() / 1000) };
+  const list = await escrows(walletId);
+  if (list.some((x) => x.address === escrow.address)) throw new Error('This escrow is already in this wallet.');
+  await saveEscrows(walletId, [escrow, ...list]);
+  return escrow;
+}
+
+// A new escrow from the other two people's keys (hex). Returns it.
+export async function createEscrow(walletId, wallet, otherKeys, label) {
+  const mine = E.escrowKey(wallet.master, NET).publicKey;
+  const keys = [mine, ...otherKeys.map(E.parseKey)];
+  if (keys.slice(1).some((k) => bytesToHex(k) === bytesToHex(mine))) throw new Error('Use the other two people\'s keys: yours is added automatically.');
+  return keepEscrow(walletId, keys, label);
+}
+
+// The text that lets the other two add the same escrow (public: the three keys and the label).
+export const escrowDetails = (escrow) => DETAILS + b64u(JSON.stringify({ v: 1, label: escrow.label, keys: escrow.keys }));
+
+// Adds an escrow from its details text; this wallet's key must be one of its three.
+export async function addEscrowFromDetails(walletId, wallet, text, label = null) {
+  const t = String(text || '').trim();
+  if (!t.startsWith(DETAILS)) throw new Error('That isn\'t escrow details (they start with "truenorth-escrow:").');
+  let d;
+  try { d = JSON.parse(unb64u(t.slice(DETAILS.length))); } catch { throw new Error('These escrow details are damaged. Ask for them again.'); }
+  const keys = (d.keys || []).map(E.parseKey);
+  if (!keys.some((k) => bytesToHex(k) === myEscrowKey(wallet))) throw new Error('This escrow doesn\'t include this wallet\'s escrow key, so this wallet can\'t sign for it. Check you\'re in the right wallet.');
+  return keepEscrow(walletId, keys, label || d.label);
+}
+
+export async function removeEscrow(walletId, address) {
+  await saveEscrows(walletId, (await escrows(walletId)).filter((x) => x.address !== address));
+}
+
+// Each escrow with its coins: [{ ...escrow, coins, total }].
+export async function escrowBalances(walletId) {
+  const list = await escrows(walletId);
+  if (!list.length) return [];
+  const r = await api(`utxos?addresses=${list.map((x) => x.address).join(',')}`);
+  return list.map((x) => {
+    const coins = (r.utxos[x.address] || []).filter((u) => !u.spent_in_mempool_by).map((u) => ({ txid: u.txid, vout: u.vout, amount: BigInt(u.amount) }));
+    return { ...x, coins, total: coins.reduce((n, c) => n + c.amount, 0n) };
+  });
+}
+
+/**
+ * Prepares a payout from an escrow (escrowBalances' entry) to `toAddress` and signs it with this wallet's key.
+ * Returns { request (text for a co-signer), amount, fee, change }.
+ */
+export function prepareEscrowPayout(wallet, escrow, toAddress, amount, rate) {
+  const script = hexToBytes(escrow.script);
+  const p = E.preparePayout({ coins: escrow.coins, script, toScript: scriptFromAddress(toAddress, NET), amount, feeRate: rate });
+  const key = E.escrowKey(wallet.master, NET);
+  const req = {
+    v: 1, escrow: escrow.address, script: escrow.script,
+    inputs: p.tx.inputs.map((i, k) => ({ txid: i.txid, vout: i.vout, amount: String(p.coins[k].amount) })),
+    outputs: p.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
+    signer: bytesToHex(key.publicKey), signatures: E.signPayout(p, script, key).map(bytesToHex),
+  };
+  return { request: REQUEST + b64u(JSON.stringify(req)), amount: p.tx.outputs[0].amount, fee: p.fee, change: p.change };
+}
+
+/**
+ * Reads a payout request for review: { escrow (this wallet's), pays: [{ address, amount }], change, fee, signer
+ * label, ready }, or throws with a plain message. The first signer's signatures are checked against the payout.
+ */
+export async function readEscrowRequest(walletId, wallet, text) {
+  const t = String(text || '').trim();
+  if (!t.startsWith(REQUEST)) throw new Error('That isn\'t an escrow request (it starts with "truenorth-escrow-request:").');
+  let r;
+  try { r = JSON.parse(unb64u(t.slice(REQUEST.length))); } catch { throw new Error('This request is damaged. Ask for it again.'); }
+  const escrow = (await escrows(walletId)).find((x) => x.address === r.escrow && x.script === r.script);
+  if (!escrow) throw new Error('This request is for an escrow that isn\'t in this wallet. Add the escrow first (from its details), or switch wallets.');
+  const script = hexToBytes(escrow.script);
+  const prepared = {
+    tx: { version: 2, locktime: 0, inputs: r.inputs.map((i) => ({ txid: i.txid, vout: i.vout, sequence: 0xfffffffd })), outputs: r.outputs.map((o) => ({ amount: BigInt(o.amount), script: hexToBytes(o.script) })) },
+    coins: r.inputs.map((i) => ({ txid: i.txid, vout: i.vout, amount: BigInt(i.amount) })),
+  };
+  const signer = hexToBytes(r.signer);
+  if (!escrow.keys.includes(r.signer) || r.signer === myEscrowKey(wallet)) throw new Error('This request isn\'t signed by one of the other two people in the escrow.');
+  const signatures = r.signatures.map(hexToBytes);
+  if (!E.checkSignatures(prepared, script, signer, signatures)) throw new Error('This request has been changed since it was signed, so it can\'t be used. Ask for a new one.');
+  const back = bytesToHex(E.escrowOutputScript(script));
+  const total = prepared.coins.reduce((n, c) => n + c.amount, 0n);
+  const outs = prepared.tx.outputs;
+  return {
+    escrow, prepared, script, first: { publicKey: signer, signatures },
+    pays: outs.filter((o) => bytesToHex(o.script) !== back).map((o) => ({ address: addressOf(o.script), amount: o.amount })),
+    change: outs.filter((o) => bytesToHex(o.script) === back).reduce((n, o) => n + o.amount, 0n),
+    fee: total - outs.reduce((n, o) => n + o.amount, 0n),
+  };
+}
+
+// Signs a reviewed request with this wallet's key, finishes it and sends it. Returns the transaction id.
+export async function signAndSendEscrowRequest(wallet, review) {
+  const key = E.escrowKey(wallet.master, NET);
+  const mine = { publicKey: key.publicKey, signatures: E.signPayout(review.prepared, review.script, key) };
+  const tx = E.finishPayout(review.prepared, review.script, review.escrow.keys.map(hexToBytes), review.first, mine);
+  const r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(tx)) }) });
+  if (r.txid !== txid(tx)) throw new Error('The node returned a different transaction id.');
+  return r.txid;
 }
 
 // ---------------------------------------------------------------- the permanent address

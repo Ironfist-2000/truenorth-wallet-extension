@@ -59,7 +59,7 @@ export const lockAddress = (script, net) => bech32.encode(net.hrp, [0, ...bech32
 // TrueNorth Core's descriptor for the lock (public key: Core can watch it; add a private key to spend).
 export const lockDescriptor = (publicKey, locktime) => `wsh(and_v(v:pk(${bytesToHex(publicKey)}),after(${locktime})))`;
 
-function lockSighash(tx, index, script, amount) {
+export function lockSighash(tx, index, script, amount) {
   const outpoints = concat(...tx.inputs.map((i) => concat(reversed(hexToBytes(i.txid)), u32le(i.vout))));
   const sequences = concat(...tx.inputs.map((i) => u32le(i.sequence)));
   const outputs = concat(...tx.outputs.map((o) => concat(u64le(o.amount), compactSize(o.script.length), o.script)));
@@ -92,3 +92,6 @@ export function spendLock({ coins, script, locktime, key, toScript, feeRate }) {
   });
   return { tx, fee };
 }
+
+// Shared with escrow.js (another P2WSH script).
+export { concat, compactSize, push };
