@@ -115,7 +115,9 @@ async function person(name, words) {
   const me = { name, ctx, worker, p, profile, address: await p.textContent('[data-address]') };
   me.openEscrow = async () => {
     await p.reload(); await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
-    await p.click('[data-tab="send"]'); await p.click('[data-to-escrow]');
+    await p.click('[data-tab="send"]');
+    if (process.env.SHOTS && name === 'buyer') await p.screenshot({ path: `${process.env.SHOTS}/send-plan-ahead.png`, fullPage: true });
+    await p.click('[data-to-escrow]');
     await p.waitForSelector('[data-view="escrow"]:not([hidden])'); await sleep(1500);
   };
   me.clip = () => p.evaluate(() => window.copied);

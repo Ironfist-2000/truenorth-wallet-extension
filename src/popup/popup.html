@@ -255,8 +255,19 @@
           </form>
           <button class="btn" type="button" data-send-another>Send another payment</button>
         </div>
-        <button class="btn ghost small" type="button" data-to-locks><svg class="ic sm"><use href="#i-lock" /></svg> Locked coins</button>
-        <button class="btn ghost small" type="button" data-to-escrow><svg class="ic sm"><use href="#i-book" /></svg> Escrow</button>
+        <section class="plan" aria-labelledby="plan-ahead">
+          <p class="label" id="plan-ahead">Plan ahead</p>
+          <button class="plan-row" type="button" data-to-locks>
+            <span class="kind"><svg class="ic"><use href="#i-lock" /></svg></span>
+            <span class="what"><span class="t">Locked coins</span><span class="sub">Hold NORTH until a date or block</span></span>
+            <svg class="ic sm chev"><use href="#i-chevron" /></svg>
+          </button>
+          <button class="plan-row" type="button" data-to-escrow>
+            <span class="kind"><svg class="ic"><use href="#i-book" /></svg></span>
+            <span class="what"><span class="t">Escrow</span><span class="sub">Coins held by 2 of 3 people</span></span>
+            <svg class="ic sm chev"><use href="#i-chevron" /></svg>
+          </button>
+        </section>
       </div>
 
       <div class="pane" data-pane="history">
