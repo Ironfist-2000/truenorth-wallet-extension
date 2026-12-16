@@ -753,6 +753,12 @@ q('[data-review]').addEventListener('click', async () => {
     ? (planPrep?.split && planLock ? planPrep.split.tx.outputs[1] : plan.change > 0n ? plan.tx.outputs[1] : null) : null;
   q('[data-r-change]').textContent = back ? `${fmt(back.amount)} NORTH back to your permanent address ${permanent.slice(0, 10)}…${permanent.slice(-6)}` : '';
   q('[data-r-change]').hidden = q('[data-r-change-label]').hidden = !back;
+  // what the wallet holds once this has gone out: the spendable balance less the amount (unless it pays one of
+  // the wallet's own addresses) and every fee, a scheduled payment's splitting fee included. A payment spends
+  // whole coins, so "Change" alone can look like money went missing; this shows that it didn't.
+  const own = new Set(W.walletAddresses(state).map((a) => a.address));
+  const leaving = (own.has(to) ? 0n : sent) + plan.fee + (planPrep?.split && planLock ? planPrep.split.fee : 0n);
+  q('[data-r-after]').textContent = `${fmt(state.balance.spendable - leaving)} NORTH`;
   const later = planLock > 0;
   q('[data-r-label]').textContent = later ? 'You\'re scheduling' : 'You\'re sending';
   q('[data-r-when]').textContent = !later ? '' : W.isTimeLock(planLock) ? `${sendsText(planLock)} (${fromNow(planLock)})` : sendsText(planLock);

@@ -161,7 +161,12 @@ try {
   const to1 = w('getnewaddress');
   await p.fill('[data-to-address]', to1);
   await p.fill('[data-amount]', '50');
+  const amountIn = (t) => Number(String(t).replace(/,/g, '').match(/[\d.]+/)[0]);
+  const before = amountIn(await p.textContent('[data-spendable]'));
   await p.click('[data-review]');
+  await until(p, '[data-r-after]', 'NORTH');
+  const after = amountIn(await p.textContent('[data-r-after]')), fee = amountIn(await p.textContent('[data-r-fee]'));
+  ok(`review shows the balance after: ${after} = ${before} - 50 - ${fee}`, Math.abs(after - (before - 50 - fee)) < 1e-8);
   ok('review says the change goes to the permanent address', await until(p, '[data-r-change]', 'back to your permanent address') && (await p.textContent('[data-r-change]')).includes(addr0.slice(0, 10)), await p.textContent('[data-r-change]'));
   await p.click('[data-confirm]');
   await until(p, '[data-sent-title]', 'Sent');
