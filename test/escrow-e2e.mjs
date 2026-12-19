@@ -157,6 +157,7 @@ try {
   await buyer.p.fill('[data-e-key2]', keys.referee);
   await buyer.p.click('[data-e-create] button[type="submit"]');
   ok('created: listed as Car sale', await until(buyer.p, '[data-escrows] li', 'Car sale'));
+  ok('creating says so next to the button', await until(buyer.p, '[data-e-create-ok]', 'Created “Car sale”'));
   const escrow = (await buyer.stored()).escrows[(await buyer.stored()).wallets.list[0].id][0];
   ok('kept: address, label, the three keys (public only)', escrow.address.startsWith('bcrt1q') && escrow.keys.length === 3 && !JSON.stringify(escrow).match(/xprv|private/i));
   const desc = `wsh(sortedmulti(2,${[keys.referee, keys.buyer, keys.seller].join(',')}))`;
@@ -173,6 +174,7 @@ try {
     await x.p.fill('[data-e-details]', details);
     await x.p.click('[data-e-add] button[type="submit"]');
     ok(`${x.name} adds it from the details, with its name`, await until(x.p, '[data-escrows] li', 'Car sale'));
+    ok(`${x.name}: adding says so next to the button`, await until(x.p, '[data-e-add-ok]', 'Added “Car sale”'));
   }
   await seller.p.fill('[data-e-details]', details);
   await seller.p.click('[data-e-add] button[type="submit"]');

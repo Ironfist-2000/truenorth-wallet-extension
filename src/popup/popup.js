@@ -1334,7 +1334,7 @@ async function openEscrows() {
   q('[data-e-mykey]').textContent = W.myEscrowKey(wallet);
   q('[data-e-pay]').hidden = true;
   for (const sel of ['[data-e-review]', '[data-e-sent]']) q(sel).hidden = true;
-  for (const sel of ['[data-e-error]', '[data-e-req-error]', '[data-e-create-error]', '[data-e-add-error]']) error(sel);
+  for (const sel of ['[data-e-error]', '[data-e-req-error]', '[data-e-create-error]', '[data-e-add-error]', '[data-e-create-ok]', '[data-e-add-ok]']) error(sel);
   await renderEscrows();
 }
 
@@ -1459,20 +1459,26 @@ q('[data-e-sign]').addEventListener('click', async (e) => {
 
 q('[data-e-create]').addEventListener('submit', async (e) => {
   e.preventDefault();
+  error('[data-e-create-ok]');
+  let x;
   try {
-    await W.createEscrow(wallet.id, wallet, [q('[data-e-key1]').value, q('[data-e-key2]').value], q('[data-e-label]').value);
+    x = await W.createEscrow(wallet.id, wallet, [q('[data-e-key1]').value, q('[data-e-key2]').value], q('[data-e-label]').value);
   } catch (err) { return error('[data-e-create-error]', String(err.message || err)); }
   error('[data-e-create-error]');
   q('[data-e-key1]').value = q('[data-e-key2]').value = q('[data-e-label]').value = '';
   await renderEscrows();
+  error('[data-e-create-ok]', `Created “${x.label || 'Escrow'}”: it's at the top of “Your escrows”. Next, Copy details there and send them to the other two, so they can add it.`);
 });
 q('[data-e-add]').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try { await W.addEscrowFromDetails(wallet.id, wallet, q('[data-e-details]').value); }
+  error('[data-e-add-ok]');
+  let x;
+  try { x = await W.addEscrowFromDetails(wallet.id, wallet, q('[data-e-details]').value); }
   catch (err) { return error('[data-e-add-error]', String(err.message || err)); }
   error('[data-e-add-error]');
   q('[data-e-details]').value = '';
   await renderEscrows();
+  error('[data-e-add-ok]', `Added “${x.label || 'Escrow'}”: it's at the top of “Your escrows”, and on Activity while it holds coins.`);
 });
 
 // ---------------------------------------------------------------- scheduled payment details
