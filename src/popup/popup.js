@@ -1338,26 +1338,89 @@ async function openEscrows() {
   q('[data-e-mykey]').textContent = W.myEscrowKey(wallet);
   q('[data-e-pay]').hidden = true;
   for (const sel of ['[data-e-review]', '[data-e-sent]']) q(sel).hidden = true;
-  for (const sel of ['[data-e-error]', '[data-e-req-error]', '[data-e-create-error]', '[data-e-add-error]', '[data-e-create-ok]', '[data-e-add-ok]']) error(sel);
+  for (const sel of ['[data-e-error]', '[data-e-req-error]', '[data-e-create-error]', '[data-e-add-error]', '[data-e-create-ok]', '[data-e-add-ok]', '[data-e-inv-error]']) error(sel);
   await renderEscrows();
+  if (await relayPass()) await renderEscrows();
 }
 
-// Activity: the escrows holding coins, for every party, not only the one who sent to it (the others never
-// open Send). Each row opens the Escrow screen. Empty escrows (not funded yet, or paid out) stay under Send.
-async function renderActivityEscrows(mine) {
-  let list;
-  try { list = (await W.escrowBalances(wallet.id)).filter((x) => x.total > 0n); } catch { return; }   // the screen itself says why
+// The escrow relay: at most one pass every 15 s per wallet (Activity's refresh and the Escrow screen both ask).
+// Returns whether anything came in. Failures are quiet: everything still works by copying text.
+let lastRelayPass = { id: null, at: 0 };
+async function relayPass(force = false) {
+  const id = wallet?.id;
+  if (!id || (!force && lastRelayPass.id === id && Date.now() - lastRelayPass.at < 15000)) return false;
+  lastRelayPass = { id, at: Date.now() };
+  try { const r = await W.syncRelay(id, wallet); return r.added.length + r.requests > 0; } catch { return false; }
+}
+
+// Invites waiting for people to join, and invites this wallet joined, waiting for the escrow.
+async function renderWaiting(mine) {
+  const [invites, joins] = [await W.escrowInvites(wallet.id), await W.escrowJoins(wallet.id)];
   if (mine !== session) return;
-  q('[data-h-escrows]').hidden = !list.length;
-  q('[data-h-escrow-rows]').replaceChildren(...list.map((x) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'plan-row' });
-    b.dataset.hEscrow = x.address;
-    b.innerHTML = '<span class="kind"><svg class="ic"><use href="#i-book" /></svg></span><span class="what"><span class="t"></span><span class="sub"></span></span><svg class="ic sm chev"><use href="#i-chevron" /></svg>';   // our own markup
-    b.querySelector('.t').textContent = x.label || 'Escrow';
-    b.querySelector('.sub').textContent = `${fmt(x.total)} NORTH held, 2 of 3 to pay out`;
-    b.addEventListener('click', openEscrows);
-    return b;
+  const rows = [
+    ...invites.filter((i) => !i.escrow).map((i) => ({ i, t: i.label, sub: `Invite: ${i.joined.length} of 2 joined${i.joined.length ? ` (${i.joined.map((j) => j.name || 'someone').join(', ')})` : ''}` })),
+    ...joins.map((j) => ({ t: j.label, sub: `Joined: waiting for ${j.inviterName || 'the person who invited you'} to set it up` })),
+  ];
+  q('[data-e-waiting]').hidden = !rows.length;
+  q('[data-e-waiting]').replaceChildren(...rows.map((r) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="kind"><svg class="ic"><use href="#i-clock" /></svg></span><span class="what"><span class="t"></span><span class="when"></span></span>';   // our own markup
+    li.querySelector('.t').textContent = r.t;
+    li.querySelector('.when').textContent = r.sub;
+    if (r.i) {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn small', textContent: 'Copy the invite' });
+      b.addEventListener('click', (e) => copyText(W.inviteText(wallet, r.i), e.target, 'Copied'));
+      li.append(Object.assign(document.createElement('span'), { className: 'lock-actions' }));
+      li.lastChild.append(b);
+    }
+    li.dataset.eWaiting = r.t;
+    return li;
   }));
+}
+
+// Activity: what needs this wallet's owner (payouts to approve), invites under way, and the escrows holding coins,
+// for every party, not only the one who sent to it (the others never open Send). Rows open the Escrow screen.
+// A relay pass first, so requests and new escrows arrive without opening anything.
+async function renderActivityEscrows(mine) {
+  if (await relayPass() && mine !== session) return;
+  let list, requests, invites, joins;
+  try {
+    list = await W.escrowBalances(wallet.id);
+    [requests, invites, joins] = [await W.escrowRequests(wallet.id), await W.escrowInvites(wallet.id), await W.escrowJoins(wallet.id)];
+  } catch { return; }   // the Escrow screen itself says why
+  if (mine !== session) return;
+  const rows = [];
+  const row = (icon, t, sub, onClick, data) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'plan-row' });
+    b.innerHTML = `<span class="kind"><svg class="ic"><use href="${icon}" /></svg></span><span class="what"><span class="t"></span><span class="sub"></span></span><svg class="ic sm chev"><use href="#i-chevron" /></svg>`;   // our own markup
+    b.querySelector('.t').textContent = t;
+    b.querySelector('.sub').textContent = sub;
+    Object.assign(b.dataset, data);
+    b.addEventListener('click', onClick);
+    rows.push(b);
+  };
+  for (const r of requests) {
+    let rv;
+    try { rv = await W.readEscrowRequest(wallet.id, wallet, r.request); } catch { continue; }
+    const e = list.find((x) => x.address === r.escrow);
+    if (e && rv.prepared.coins.some((c) => !e.coins.some((k) => k.txid === c.txid && k.vout === c.vout))) continue;   // paid out already
+    const from = rv.escrow.people?.[r.from]?.name || 'Someone in the escrow';
+    const to = rv.pays.map((x) => { const p = W.personFor(rv.escrow, x.address); return `${fmt(x.amount)} NORTH to ${p ? (p.key === W.myEscrowKey(wallet) ? 'you' : p.name || 'one of the three') : `${x.address.slice(0, 10)}…`}`; }).join(', ');
+    row('#i-send', 'Approve a payout?', `${rv.escrow.label || 'Escrow'}: ${to}. Asked by ${from}.`, () => openRequest(r.request), { hRequest: r.id });
+  }
+  for (const i of invites.filter((x) => !x.escrow)) row('#i-clock', i.label, `Invite: ${i.joined.length} of 2 joined`, openEscrows, { hInvite: i.id });
+  for (const j of joins) row('#i-clock', j.label, `Joined: waiting for ${j.inviterName || 'the person who invited you'} to set it up`, openEscrows, { hJoin: j.id });
+  for (const x of list.filter((e) => e.total > 0n)) row('#i-book', x.label || 'Escrow', `${fmt(x.total)} NORTH held, 2 of 3 to pay out`, openEscrows, { hEscrow: x.address });
+  q('[data-h-escrows]').hidden = !rows.length;
+  q('[data-h-escrow-rows]').replaceChildren(...rows);
+}
+
+// Opens the Escrow screen with a request ready to check.
+async function openRequest(text) {
+  await openEscrows();
+  q('[data-e-req-in]').value = text;
+  q('[data-e-req-read]').click();
+  q('[data-e-req-in]').scrollIntoView({ block: 'start' });
 }
 
 const copyText = async (text, btn, done) => {
@@ -1371,6 +1434,7 @@ async function renderEscrows() {
   let list;
   try { list = await W.escrowBalances(wallet.id); } catch (e) { return error('[data-e-error]', `Can't load your escrows right now (${String(e.message || e)}).`); }
   if (mine !== session) return;
+  renderWaiting(mine);
   escrowsShown = list;
   q('[data-escrows-empty]').hidden = list.length > 0;
   q('[data-escrows]').replaceChildren(...list.map((x) => {
@@ -1425,6 +1489,15 @@ function startPayout(x) {
   q('[data-e-to]').value = q('[data-e-amount]').value = '';
   q('[data-e-request-box]').hidden = true;
   error('[data-e-pay-error]');
+  // the people who said where they're paid: a tap fills the address
+  const people = Object.entries(x.people || {}).filter(([, p]) => p.address);
+  q('[data-e-people]').hidden = !people.length;
+  q('[data-e-people]').replaceChildren(...people.map(([k, p]) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: k === W.myEscrowKey(wallet) ? `${p.name || 'Me'} (you)` : p.name || `Person ${k.slice(0, 6)}…` });
+    b.dataset.ePerson = k;
+    b.addEventListener('click', () => { q('[data-e-to]').value = p.address; });
+    return b;
+  }));
   q('[data-e-pay]').hidden = false;
   q('[data-e-to]').focus();
 }
@@ -1445,8 +1518,16 @@ q('[data-e-pay-go]').addEventListener('click', async () => {
     if (!rates) await loadRates();
     const p = W.prepareEscrowPayout(wallet, payingFrom, q('[data-e-to]').value.trim().toLowerCase(), parseNorth(q('[data-e-amount]').value), rates.normal);
     q('[data-e-request]').value = p.request;
-    q('[data-e-request-sum]').textContent = `Pays ${fmt(p.amount)} NORTH (fee ${fmt(p.fee)} NORTH)${p.change > 0n ? `; ${fmt(p.change)} NORTH stays in the escrow` : ''}. Signed by you: send this request to one of the other two.`;
+    const pays = `Pays ${fmt(p.amount)} NORTH (fee ${fmt(p.fee)} NORTH)${p.change > 0n ? `; ${fmt(p.change)} NORTH stays in the escrow` : ''}.`;
+    q('[data-e-request-sum]').textContent = `${pays} Signed by you. Asking the other two…`;
     q('[data-e-request-box]').hidden = false;
+    const who = payingFrom.keys.filter((k) => k !== W.myEscrowKey(wallet)).map((k) => payingFrom.people?.[k]?.name).filter(Boolean);
+    try {
+      await W.sendRequest(wallet, payingFrom, p.request);
+      q('[data-e-request-sum]').textContent = `${pays} Sent to ${who.length === 2 ? who.join(' and ') : 'the other two'} to approve: either can, in their wallet. (You can also copy the request below.)`;
+    } catch (err) {
+      q('[data-e-request-sum]').textContent = `${pays} Signed by you, but the escrow relay couldn't be reached (${String(err.message || err)}): copy the request below and send it to one of the other two.`;
+    }
   } catch (e) { error('[data-e-pay-error]', /funds/i.test(String(e.message)) ? NOT_ENOUGH : String(e.message || e)); }
 });
 q('[data-e-copyreq]').addEventListener('click', (e) => copyText(q('[data-e-request]').value, e.target, 'Copied'));
@@ -1461,10 +1542,16 @@ q('[data-e-req-read]').addEventListener('click', async () => {
   const row = (k, v, mono) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v, className: mono ? 'mono small' : '' })];
   dl.replaceChildren(
     ...row('Escrow', review.escrow.label || review.escrow.address),
-    ...review.pays.flatMap((x) => [...row('Pays', `${fmt(x.amount)} NORTH`), ...row('To', x.address, true)]),
+    ...review.pays.flatMap((x) => {
+      const p = W.personFor(review.escrow, x.address);
+      return [...row('Pays', `${fmt(x.amount)} NORTH`), ...row('To', p ? `${p.key === W.myEscrowKey(wallet) ? 'You' : p.name || 'One of the three'} (${x.address})` : x.address, !p)];
+    }),
     ...row('Stays in the escrow', `${fmt(review.change)} NORTH`),
     ...row('Network fee', `${fmt(review.fee)} NORTH`),
   );
+  const known = Object.values(review.escrow.people || {}).some((p) => p.address);
+  const stranger = known && review.pays.some((x) => !W.personFor(review.escrow, x.address));
+  q('[data-e-review-stranger]').hidden = !stranger;
   q('[data-e-review]').hidden = false;
 });
 q('[data-e-sign]').addEventListener('click', async (e) => {
@@ -1525,23 +1612,50 @@ async function followEscrowPayout(id) {
   }
 }
 
+q('[data-e-invite]').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  error('[data-e-inv-error]');
+  touchSession();
+  let text;
+  try { text = await W.createInvite(wallet.id, wallet, q('[data-e-inv-label]').value, q('[data-e-inv-name]').value); }
+  catch (err) { return error('[data-e-inv-error]', String(err.message || err)); }
+  q('[data-e-inv-text]').value = text;
+  q('[data-e-inv-note]').textContent = `Invite made for “${q('[data-e-inv-label]').value.trim()}”. Send it to the other two (chat or email is fine: it holds no secrets). When both have joined, the escrow appears in all three wallets.`;
+  q('[data-e-inv-box]').hidden = false;
+  q('[data-e-inv-label]').value = '';
+  await renderEscrows();
+});
+q('[data-e-inv-copy]').addEventListener('click', (e) => copyText(q('[data-e-inv-text]').value, e.target, 'Copied'));
+
 q('[data-e-create]').addEventListener('submit', async (e) => {
   e.preventDefault();
   error('[data-e-create-ok]');
   let x;
   try {
-    x = await W.createEscrow(wallet.id, wallet, [q('[data-e-key1]').value, q('[data-e-key2]').value], q('[data-e-label]').value);
+    x = await W.createEscrow(wallet.id, wallet, [q('[data-e-key1]').value, q('[data-e-key2]').value], q('[data-e-label]').value, q('[data-e-inv-name]').value);
   } catch (err) { return error('[data-e-create-error]', String(err.message || err)); }
   error('[data-e-create-error]');
   q('[data-e-key1]').value = q('[data-e-key2]').value = q('[data-e-label]').value = '';
   await renderEscrows();
-  error('[data-e-create-ok]', `Created “${x.label || 'Escrow'}”: it's at the top of “Your escrows”. Next, Copy details there and send them to the other two, so they can add it.`);
+  error('[data-e-create-ok]', x.relayed
+    ? `Created “${x.label || 'Escrow'}”: it's at the top of “Your escrows”, and it's on its way to the other two wallets, where it appears by itself.`
+    : `Created “${x.label || 'Escrow'}”: it's at the top of “Your escrows”. Next, Copy details there and send them to the other two, so they can add it.`);
 });
 q('[data-e-add]').addEventListener('submit', async (e) => {
   e.preventDefault();
   error('[data-e-add-ok]');
+  const text = q('[data-e-details]').value;
+  if (W.isInvite(text)) {
+    let j;
+    try { j = await W.joinInvite(wallet.id, wallet, text, q('[data-e-join-name]').value); }
+    catch (err) { return error('[data-e-add-error]', String(err.message || err)); }
+    error('[data-e-add-error]');
+    q('[data-e-details]').value = '';
+    await renderEscrows();
+    return error('[data-e-add-ok]', `Joined “${j.label}”. When everyone has joined, it appears here and on Activity by itself.`);
+  }
   let x;
-  try { x = await W.addEscrowFromDetails(wallet.id, wallet, q('[data-e-details]').value); }
+  try { x = await W.addEscrowFromDetails(wallet.id, wallet, text); }
   catch (err) { return error('[data-e-add-error]', String(err.message || err)); }
   error('[data-e-add-error]');
   q('[data-e-details]').value = '';

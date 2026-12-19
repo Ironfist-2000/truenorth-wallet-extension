@@ -10,12 +10,14 @@ import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
 import { serverUrl } from './server.js';
-import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks, escrows, saveEscrows } from './records.js';
+import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks, escrows, saveEscrows, escrowInvites, saveEscrowInvites, escrowJoins, saveEscrowJoins, escrowRequests, saveEscrowRequests } from './records.js';
+import * as Relay from './relay.js';
+import { sha256 as sha256h } from '@noble/hashes/sha2.js';
 import * as E from './escrow.js';
 import { lockKey, lockScript, lockAddress, lockDescriptor, spendLock } from './lock.js';
 import { release, isTimeLock, LOCKTIME_THRESHOLD } from './scheduled.js';
 
-export { outgoing, scheduled, locks, escrows };
+export { outgoing, scheduled, locks, escrows, escrowInvites, escrowJoins, escrowRequests };
 
 // Unused addresses in a row before we stop looking: BIP-44's usual 20 for a words wallet; 100 for a
 // Core wallet, which hands out addresses from a 1,000-key pool and can leave long unused runs.
@@ -543,10 +545,10 @@ const unb64u = (t) => decodeURIComponent(escape(atob(t.replace(/-/g, '+').replac
 
 export const myEscrowKey = (wallet) => bytesToHex(E.escrowKey(wallet.master, NET).publicKey);
 
-async function keepEscrow(walletId, keys, label) {
+async function keepEscrow(walletId, keys, label, people = {}) {
   const script = E.escrowScript(keys);
   const escrow = { address: E.escrowAddress(script, NET), label: String(label || '').trim().slice(0, 40), script: bytesToHex(script),
-    keys: keys.map(bytesToHex).sort(), created: Math.floor(Date.now() / 1000) };
+    keys: keys.map(bytesToHex).sort(), created: Math.floor(Date.now() / 1000), people };
   const list = await escrows(walletId);
   if (list.some((x) => x.address === escrow.address)) throw new Error('This escrow is already in this wallet.');
   await saveEscrows(walletId, [escrow, ...list]);
@@ -554,11 +556,13 @@ async function keepEscrow(walletId, keys, label) {
 }
 
 // A new escrow from the other two people's keys (hex). Returns it.
-export async function createEscrow(walletId, wallet, otherKeys, label) {
+export async function createEscrow(walletId, wallet, otherKeys, label, name = '') {
   const mine = E.escrowKey(wallet.master, NET).publicKey;
   const keys = [mine, ...otherKeys.map(E.parseKey)];
   if (keys.slice(1).some((k) => bytesToHex(k) === bytesToHex(mine))) throw new Error('Use the other two people\'s keys: yours is added automatically.');
-  return keepEscrow(walletId, keys, label);
+  const escrow = await keepEscrow(walletId, keys, label, { [bytesToHex(mine)]: me(wallet, name) });
+  escrow.relayed = await shareEscrow(wallet, escrow, name);
+  return escrow;
 }
 
 // The text that lets the other two add the same escrow (public: the three keys and the label).
@@ -572,7 +576,9 @@ export async function addEscrowFromDetails(walletId, wallet, text, label = null)
   try { d = JSON.parse(unb64u(t.slice(DETAILS.length))); } catch { throw new Error('These escrow details are damaged. Ask for them again.'); }
   const keys = (d.keys || []).map(E.parseKey);
   if (!keys.some((k) => bytesToHex(k) === myEscrowKey(wallet))) throw new Error('This escrow doesn\'t include this wallet\'s escrow key, so this wallet can\'t sign for it. Check you\'re in the right wallet.');
-  return keepEscrow(walletId, keys, label || d.label);
+  const escrow = await keepEscrow(walletId, keys, label || d.label, { [myEscrowKey(wallet)]: me(wallet, '') });
+  await introduce(wallet, escrow, '').catch(() => {});
+  return escrow;
 }
 
 export async function removeEscrow(walletId, address) {
@@ -649,7 +655,7 @@ export async function readEscrowRequest(walletId, wallet, text) {
   const total = prepared.coins.reduce((n, c) => n + c.amount, 0n);
   const outs = prepared.tx.outputs;
   return {
-    walletId, escrow, prepared, script, first: { publicKey: signer, signatures },
+    walletId, id: idOf(t), escrow, prepared, script, first: { publicKey: signer, signatures },
     pays: outs.filter((o) => bytesToHex(o.script) !== back).map((o) => ({ address: addressOf(o.script), amount: o.amount })),
     change: outs.filter((o) => bytesToHex(o.script) === back).reduce((n, o) => n + o.amount, 0n),
     fee: total - outs.reduce((n, o) => n + o.amount, 0n),
@@ -682,7 +688,197 @@ export async function signAndSendEscrowRequest(wallet, review) {
     e.payouts = [{ txid: r.txid, amount: String(pay.amount), to: pay.address, fee: String(review.fee), time: Math.floor(Date.now() / 1000) }, ...(e.payouts || [])].slice(0, 50);
     await saveEscrows(review.walletId, list);
   }
+  // tell the other two (the one who asked sees it approved; the third stops being asked)
+  const base = await relayBase();
+  if (base && pay) {
+    const sender = E.escrowKey(wallet.master, NET), body = { escrow: review.escrow.address, txid: r.txid, request: review.id, amount: String(pay.amount), to: pay.address, fee: String(review.fee) };
+    await Promise.allSettled(review.escrow.keys.filter((k) => k !== bytesToHex(sender.publicKey)).map(async (k) => Relay.send(base, k, await Relay.seal(sender, k, 'done', body))));
+  }
+  await saveEscrowRequests(review.walletId, (await escrowRequests(review.walletId)).filter((x) => x.id !== review.id));
   return r.txid;
+}
+
+// ---------------------------------------------------------------- the escrow relay (relay.js)
+//
+// The wallets in an escrow reach each other through the relay on the explorer's server, so their owners don't
+// copy text around: an invite gathers the other two's keys, names and payout addresses; the escrow then appears
+// in all three wallets; a payout request reaches both co-signers, and an approval tells the others. What a person
+// says about themselves (name, payout address) is only taken from a message signed by that person's own key.
+
+const INVITE = 'truenorth-escrow-invite:';
+const idOf = (text) => bytesToHex(sha256h(new TextEncoder().encode(text))).slice(0, 16);
+const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 30);
+const cleanAddress = (a) => { try { scriptFromAddress(String(a), NET); return String(a); } catch { return null; } };
+const me = (wallet, name) => ({ name: cleanName(name), address: firstAddress(wallet) });
+
+// The relay's address: Settings can name another or turn it off (''); otherwise the explorer's /escrow-relay.
+export async function relayBase() {
+  const { settings } = await chrome.storage.local.get('settings');
+  if (settings && 'relay' in settings) return settings.relay || null;
+  return `${await serverUrl()}/escrow-relay`;
+}
+
+async function relaySend(wallet, toHex, type, body) {
+  const base = await relayBase();
+  if (!base) throw new Error('The escrow relay is turned off in Settings.');
+  await Relay.send(base, toHex, await Relay.seal(E.escrowKey(wallet.master, NET), toHex, type, body));
+}
+
+const others = (wallet, escrow) => escrow.keys.filter((k) => k !== myEscrowKey(wallet));
+
+// Sends this wallet's own name and payout address to the other two in the escrow.
+async function introduce(wallet, escrow, name) {
+  if (!(await relayBase())) return;
+  await Promise.all(others(wallet, escrow).map((k) => relaySend(wallet, k, 'member', { escrow: escrow.address, ...me(wallet, name) })));
+}
+
+// Sends a new escrow to the other two (who add it by themselves), with this wallet's name and address.
+async function shareEscrow(wallet, escrow, name) {
+  if (!(await relayBase())) return false;
+  try {
+    await Promise.all(others(wallet, escrow).map((k) => relaySend(wallet, k, 'escrow', { details: escrowDetails(escrow), ...me(wallet, name) })));
+    return true;
+  } catch { return false; }
+}
+
+/** An invite for the other two: they open it in their wallets, which send this wallet their keys, names and
+ * payout addresses; when both have, the escrow is made here and sent to them. Returns the invite text. */
+export async function createInvite(walletId, wallet, label, name) {
+  label = String(label || '').trim().slice(0, 40);
+  if (!label) throw new Error('Give the escrow a name first, so the others know what they\'re joining.');
+  if (!(await relayBase())) throw new Error('Invites need the escrow relay, which is turned off in Settings. Exchange escrow keys instead.');
+  const id = bytesToHex(crypto.getRandomValues(new Uint8Array(8)));
+  await saveEscrowInvites(walletId, [{ id, label, name: cleanName(name), created: Math.floor(Date.now() / 1000), joined: [] }, ...(await escrowInvites(walletId))]);
+  return INVITE + b64u(JSON.stringify({ v: 1, id, k: myEscrowKey(wallet), label, name: cleanName(name) }));
+}
+
+export const inviteText = (wallet, inv) => INVITE + b64u(JSON.stringify({ v: 1, id: inv.id, k: myEscrowKey(wallet), label: inv.label, name: inv.name }));
+export const isInvite = (text) => String(text || '').trim().startsWith(INVITE);
+
+/** Joins an invite: sends the inviter this wallet's escrow key, name and payout address. */
+export async function joinInvite(walletId, wallet, text, name) {
+  let inv;
+  try { inv = JSON.parse(unb64u(String(text).trim().slice(INVITE.length))); } catch { throw new Error('This invite is damaged. Ask for it again.'); }
+  E.parseKey(inv.k);
+  if (inv.k === myEscrowKey(wallet)) throw new Error('This is this wallet\'s own invite: send it to the other two people. (Switch wallets if you meant to join from another.)');
+  const joins = await escrowJoins(walletId);
+  if (joins.some((j) => j.id === inv.id)) throw new Error('This wallet has already joined this invite. The escrow appears by itself once everyone has joined.');
+  await relaySend(wallet, inv.k, 'join', { invite: inv.id, ...me(wallet, name) });
+  const j = { id: inv.id, label: String(inv.label || '').slice(0, 40), inviter: inv.k, inviterName: cleanName(inv.name), name: cleanName(name), at: Math.floor(Date.now() / 1000) };
+  await saveEscrowJoins(walletId, [j, ...joins]);
+  return j;
+}
+
+/** Sends a signed payout request to the other two, either of whom can approve it. */
+export async function sendRequest(wallet, escrow, request) {
+  await Promise.all(others(wallet, escrow).map((k) => relaySend(wallet, k, 'request', { escrow: escrow.address, request })));
+}
+
+/** Who is paid, by name when the address is one of the people's in the escrow. */
+export function personFor(escrow, address) {
+  const hit = Object.entries(escrow.people || {}).find(([, p]) => p.address === address);
+  return hit ? { key: hit[0], name: hit[1].name } : null;
+}
+
+// One pass over this wallet's relay inbox. Returns what changed: { added: [escrow labels], requests: n }.
+let syncing = null;
+export function syncRelay(walletId, wallet) {
+  syncing ??= syncOnce(walletId, wallet).finally(() => { syncing = null; });
+  return syncing;
+}
+
+async function syncOnce(walletId, wallet) {
+  const base = await relayBase();
+  const out = { added: [], requests: 0 };
+  if (!base) return out;
+  const mine = E.escrowKey(wallet.master, NET);
+  const msgs = await Relay.inbox(base, mine);
+  const done = [];
+  for (const m of msgs) {
+    done.push(m.id);
+    const o = await Relay.open(mine, m.box);
+    if (!o || !o.body || typeof o.body !== 'object') continue;   // not for us, damaged, or not signed by its sender
+    try {
+      if (o.type === 'join') await onJoin(walletId, wallet, o);
+      else if (o.type === 'escrow') { const x = await onEscrow(walletId, wallet, o); if (x) out.added.push(x.label || 'Escrow'); }
+      else if (o.type === 'member') await onMember(walletId, o);
+      else if (o.type === 'request') out.requests += await onRequest(walletId, o);
+      else if (o.type === 'done') await onDone(walletId, o);
+    } catch { /* a message that doesn't fit is dropped */ }
+  }
+  await Relay.ack(base, mine, done).catch(() => {});
+  return out;
+}
+
+async function onJoin(walletId, wallet, o) {
+  const invites = await escrowInvites(walletId);
+  const inv = invites.find((x) => x.id === o.body.invite && !x.escrow);
+  if (!inv || o.from === myEscrowKey(wallet) || inv.joined.some((j) => j.key === o.from) || inv.joined.length >= 2) return;
+  inv.joined.push({ key: o.from, name: cleanName(o.body.name), address: cleanAddress(o.body.address) });
+  if (inv.joined.length === 2) {
+    const people = { [myEscrowKey(wallet)]: me(wallet, inv.name) };
+    for (const j of inv.joined) people[j.key] = { name: j.name, address: j.address };   // each said by themselves
+    const escrow = await keepEscrow(walletId, [E.escrowKey(wallet.master, NET).publicKey, ...inv.joined.map((j) => hexToBytes(j.key))], inv.label, people);
+    inv.escrow = escrow.address;
+    await saveEscrowInvites(walletId, invites);
+    await shareEscrow(wallet, escrow, inv.name);
+    return;
+  }
+  await saveEscrowInvites(walletId, invites);
+}
+
+async function onEscrow(walletId, wallet, o) {
+  const t = String(o.body.details || '');
+  if (!t.startsWith(DETAILS)) return null;
+  const d = JSON.parse(unb64u(t.slice(DETAILS.length)));
+  const keys = (d.keys || []).map(E.parseKey).map(bytesToHex);
+  if (!keys.includes(myEscrowKey(wallet)) || !keys.includes(o.from)) return null;   // must include us, and come from one of the three
+  const list = await escrows(walletId);
+  const fromSays = { name: cleanName(o.body.name), address: cleanAddress(o.body.address) };
+  const script = E.escrowScript(keys.map(hexToBytes));
+  const known = list.find((x) => x.address === E.escrowAddress(script, NET));
+  if (known) {
+    known.people = { ...(known.people || {}), [o.from]: fromSays };
+    await saveEscrows(walletId, list);
+    return null;
+  }
+  const joins = await escrowJoins(walletId);
+  const j = joins.find((x) => x.inviter === o.from && x.label === d.label);
+  const escrow = await keepEscrow(walletId, keys.map(hexToBytes), d.label, { [myEscrowKey(wallet)]: me(wallet, j?.name || ''), [o.from]: fromSays });
+  if (j) await saveEscrowJoins(walletId, joins.filter((x) => x !== j));
+  await introduce(wallet, escrow, j?.name || '').catch(() => {});
+  return escrow;
+}
+
+async function onMember(walletId, o) {
+  const list = await escrows(walletId);
+  const x = list.find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
+  if (!x) return;
+  x.people = { ...(x.people || {}), [o.from]: { name: cleanName(o.body.name), address: cleanAddress(o.body.address) } };
+  await saveEscrows(walletId, list);
+}
+
+async function onRequest(walletId, o) {
+  const x = (await escrows(walletId)).find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
+  const text = String(o.body.request || '');
+  if (!x || !text.startsWith(REQUEST)) return 0;
+  const list = await escrowRequests(walletId);
+  const id = idOf(text);
+  if (list.some((r) => r.id === id)) return 0;
+  await saveEscrowRequests(walletId, [{ id, escrow: x.address, from: o.from, request: text, at: o.t }, ...list]);
+  return 1;
+}
+
+async function onDone(walletId, o) {
+  const list = await escrows(walletId);
+  const x = list.find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
+  if (!x) return;
+  const txid = String(o.body.txid || '');
+  if (/^[0-9a-f]{64}$/.test(txid) && !(x.payouts || []).some((p) => p.txid === txid)) {
+    x.payouts = [{ txid, amount: String(BigInt(o.body.amount)), to: cleanAddress(o.body.to), fee: String(BigInt(o.body.fee)), time: o.t, by: o.from }, ...(x.payouts || [])].slice(0, 50);
+    await saveEscrows(walletId, list);
+  }
+  await saveEscrowRequests(walletId, (await escrowRequests(walletId)).filter((r) => r.id !== o.body.request));   // the same request text has the same id everywhere
 }
 
 // ---------------------------------------------------------------- the permanent address

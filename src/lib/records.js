@@ -28,6 +28,16 @@ export const saveLocks = (walletId, list) => saveListOf(LOCKS, walletId, list);
 // Escrows: [{ address, label, keys (hex, sorted), script (hex), created }]: public details, no key
 export const escrows = (walletId) => listOf(ESCROWS, walletId);
 export const saveEscrows = (walletId, list) => saveListOf(ESCROWS, walletId, list);
+// The escrow relay's work in progress (relay.js), public details only:
+// invites this wallet sent: { id, label, name, created, joined: [{ key, name, address }], escrow (address, once made) }
+export const escrowInvites = (walletId) => listOf('escrowInvites', walletId);
+export const saveEscrowInvites = (walletId, list) => saveListOf('escrowInvites', walletId, list);
+// invites this wallet joined, waiting for the escrow: { id, label, inviter (key), inviterName, name, at }
+export const escrowJoins = (walletId) => listOf('escrowJoins', walletId);
+export const saveEscrowJoins = (walletId, list) => saveListOf('escrowJoins', walletId, list);
+// payout requests sent to this wallet to approve: { id, escrow (address), from (key), request (text), at }
+export const escrowRequests = (walletId) => listOf('escrowRequests', walletId);
+export const saveEscrowRequests = (walletId, list) => saveListOf('escrowRequests', walletId, list);
 
 // Adds (or replaces) a payment record, newest first.
 export async function addOutgoing(walletId, rec) {

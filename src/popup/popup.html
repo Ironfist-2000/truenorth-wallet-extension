@@ -373,6 +373,7 @@
         <button class="btn small" type="button" data-e-copykey>Copy my escrow key</button>
       </div>
 
+      <ul class="activity e-waiting" data-e-waiting hidden></ul>
       <h2>Your escrows</h2>
       <ul class="activity" data-escrows></ul>
       <p class="muted small" data-escrows-empty hidden>No escrows in this wallet yet.</p>
@@ -380,11 +381,12 @@
 
       <div class="card" data-e-pay hidden>
         <h2>Pay out of <span data-e-pay-name></span></h2>
+        <div class="chips" data-e-people hidden></div>
         <label>To<input type="text" data-e-to class="mono" placeholder="north1z…" autocomplete="off" spellcheck="false" /></label>
         <label>Amount
           <span class="amount-field"><input type="text" data-e-amount inputmode="decimal" autocomplete="off" placeholder="0.0" /><span class="unit">NORTH</span><button class="chip" type="button" data-e-max>Max</button></span>
         </label>
-        <p class="muted small">Whatever isn't paid out stays in the escrow. This signs it with your key; then send the request below to one of the other two, who checks it and signs to send it.</p>
+        <p class="muted small">Whatever isn't paid out stays in the escrow. This signs it with your key and asks the other two: either of them can approve it, which sends it.</p>
         <p class="error" data-e-pay-error hidden></p>
         <div class="bar"><button class="btn" type="button" data-e-pay-cancel>Back</button><button class="btn primary" type="button" data-e-pay-go>Sign and make the request</button></div>
         <div data-e-request-box hidden>
@@ -395,13 +397,14 @@
       </div>
 
       <div class="card">
-        <h2>Sign a request</h2>
-        <p class="muted small">Someone in one of your escrows sent you a payout request? Paste it to check it and sign.</p>
+        <h2>Approve a payout</h2>
+        <p class="muted small">Payouts the others ask you to approve appear on Activity by themselves. Got a request another way? Paste it here to check it.</p>
         <textarea data-e-req-in rows="3" class="mono small" placeholder="truenorth-escrow-request:…" spellcheck="false"></textarea>
         <p class="error" data-e-req-error hidden></p>
         <button class="btn" type="button" data-e-req-read>Check the request</button>
         <div data-e-review hidden>
           <dl class="rows" data-e-review-rows></dl>
+          <p class="warn small" data-e-review-stranger hidden>This pays an address that isn't one of the three people in the escrow. Make sure that's what you all agreed.</p>
           <p class="warn small">Signing sends this payment now. Check the address and amount with the person who asked.</p>
           <button class="btn primary" type="button" data-e-sign>Sign and send</button>
         </div>
@@ -415,6 +418,20 @@
 
       <div class="card">
         <h2>New escrow</h2>
+        <p class="muted small">Name it and invite the other two. Their wallets join by themselves, and the escrow then appears in all three.</p>
+        <form class="stack" data-e-invite>
+          <input type="text" data-e-inv-label maxlength="40" placeholder="Name, e.g. Car sale" aria-label="Escrow name" />
+          <input type="text" data-e-inv-name maxlength="30" placeholder="Your name for the others, e.g. Buyer" aria-label="Your name for the others" />
+          <p class="error" data-e-inv-error hidden></p>
+          <button class="btn small primary" type="submit">Make an invite</button>
+        </form>
+        <div class="stack" data-e-inv-box hidden>
+          <p class="added small" data-e-inv-note></p>
+          <textarea data-e-inv-text rows="3" readonly class="mono small"></textarea>
+          <button class="btn small" type="button" data-e-inv-copy>Copy the invite</button>
+        </div>
+        <details class="e-alt" data-e-keys-alt>
+          <summary class="small">Or enter their escrow keys yourself</summary>
         <form class="stack" data-e-create>
           <input type="text" data-e-label maxlength="40" placeholder="Name, e.g. Car sale" aria-label="Escrow name" />
           <input type="text" data-e-key1 class="mono" placeholder="Second person's escrow key (02… or 03…)" aria-label="Second person's escrow key" spellcheck="false" autocomplete="off" />
@@ -423,16 +440,18 @@
           <p class="added small" data-e-create-ok role="status" hidden></p>
           <button class="btn small primary" type="submit">Create the escrow</button>
         </form>
+        </details>
       </div>
 
       <div class="card">
-        <h2>Add an escrow</h2>
-        <p class="muted small">Someone made an escrow with your key? Paste its details to add it here.</p>
+        <h2>Join an escrow</h2>
+        <p class="muted small">Got an invite? Paste it here. (Escrow details from someone also work.)</p>
         <form class="stack" data-e-add>
-          <textarea data-e-details rows="3" class="mono small" placeholder="truenorth-escrow:…" spellcheck="false"></textarea>
+          <textarea data-e-details rows="3" class="mono small" placeholder="truenorth-escrow-invite:…" spellcheck="false"></textarea>
+          <input type="text" data-e-join-name maxlength="30" placeholder="Your name for the others, e.g. Seller" aria-label="Your name for the others" />
           <p class="error" data-e-add-error hidden></p>
           <p class="added small" data-e-add-ok role="status" hidden></p>
-          <button class="btn small" type="submit">Add the escrow</button>
+          <button class="btn small" type="submit">Join</button>
         </form>
       </div>
     </section>

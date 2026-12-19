@@ -139,6 +139,7 @@ try {
   ok('three different escrow keys', new Set(Object.values(keys)).size === 3, JSON.stringify(keys));
   // A creates
   await switchTo('A'); await openEscrow();
+  await p.click('[data-e-keys-alt] summary');
   await p.fill('[data-e-label]', 'Switch test'); await p.fill('[data-e-key1]', keys.B); await p.fill('[data-e-key2]', keys.C);
   await p.click('[data-e-create] button[type="submit"]');
   ok('A created it', await until(p, '[data-escrows] li', 'Switch test'), await p.textContent('[data-e-create-error]'));

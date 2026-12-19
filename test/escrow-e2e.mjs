@@ -146,6 +146,7 @@ try {
   if (process.env.SHOTS) await buyer.p.screenshot({ path: `${process.env.SHOTS}/escrow-empty.png`, fullPage: true });
 
   // ---- 2. the buyer creates it from the other two keys; bad keys are refused
+  await buyer.p.click('[data-e-keys-alt] summary');   // keys by hand: the alternative to an invite
   await buyer.p.fill('[data-e-label]', 'Car sale');
   await buyer.p.fill('[data-e-key1]', keys.seller);
   await buyer.p.fill('[data-e-key2]', keys.seller.slice(0, 40));
