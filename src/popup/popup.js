@@ -1493,11 +1493,21 @@ q('[data-e-sign]').addEventListener('click', async (e) => {
     followEscrowPayout(id);
     setTimeout(renderEscrows, 3000);
   } catch (err) {
-    const why = String(err.message || err);
-    error('[data-e-req-error]', /missing-inputs|inputs-missingorspent|conflict/i.test(why)
-      ? 'These coins have already been paid out of the escrow, so this request can\'t be sent.' : why);
+    error('[data-e-req-error]', payoutRefusal(String(err.message || err)));
   } finally { btn.disabled = false; btn.textContent = was; }
 });
+
+// What the network's refusal of a payout means, in words (its codes, like "insufficient fee", aren't for people).
+// Anything not listed still says plainly that nothing was sent, with the code at the end for support.
+function payoutRefusal(why) {
+  if (/missing-inputs|inputs-missingorspent|conflict/i.test(why)) return 'These coins have already been paid out of the escrow, so this request can\'t be sent. Nothing was sent.';
+  if (/fee|feerate/i.test(why)) return 'The network wants a higher fee for this payout. Ask the person to make a new request (it picks today\'s fee). Nothing was sent.';
+  if (/dust/i.test(why)) return 'One of the amounts is too small for the network to accept. Ask for a new request with a larger amount. Nothing was sent.';
+  if (/script-verify|signature|witness/i.test(why)) return 'The network didn\'t accept the signatures on this payout. Ask for a new request. Nothing was sent.';
+  if (/not responding|HTTP 5/i.test(why)) return 'The explorer didn\'t answer, so it isn\'t known whether the payout went out. Wait a minute and look at the escrow\'s history before trying again.';
+  if (/^[a-z0-9-]+(\s*\(.*\))?$/i.test(why.trim())) return `The network refused this payout (${why.trim()}). Nothing was sent.`;
+  return why;
+}
 
 // The sent payout's status, until it's confirmed (then the escrow's history shows it from the explorer).
 async function followEscrowPayout(id) {

@@ -661,13 +661,24 @@ export async function signAndSendEscrowRequest(wallet, review) {
   const key = E.escrowKey(wallet.master, NET);
   const mine = { publicKey: key.publicKey, signatures: E.signPayout(review.prepared, review.script, key) };
   const tx = E.finishPayout(review.prepared, review.script, review.escrow.keys.map(hexToBytes), review.first, mine);
-  const r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(tx)) }) });
-  if (r.txid !== txid(tx)) throw new Error('The node returned a different transaction id.');
+  const id = txid(tx);
+  let r;
+  try {
+    r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(tx)) }) });
+  } catch (e) {
+    // Sent already (an earlier click whose answer was slow or lost): the network has this very payout, so it's
+    // done, not an error. Same when the explorer didn't answer but the payout reached it anyway.
+    const sentAlready = /txn-already-known|txn-already-in-mempool|already in block chain/.test(e.message)
+      || (/not responding/.test(e.message) && (await txStatus(id)) !== null);
+    if (!sentAlready) throw e;
+    r = { txid: id };
+  }
+  if (r.txid !== id) throw new Error('The node returned a different transaction id.');
   // kept with the escrow, so its history shows the exact amount and recipient (the explorer only knows totals)
   const pay = review.pays[0];
   const list = await escrows(review.walletId);
   const e = list.find((x) => x.address === review.escrow.address);
-  if (e && pay) {
+  if (e && pay && !(e.payouts || []).some((x) => x.txid === r.txid)) {
     e.payouts = [{ txid: r.txid, amount: String(pay.amount), to: pay.address, fee: String(review.fee), time: Math.floor(Date.now() / 1000) }, ...(e.payouts || [])].slice(0, 50);
     await saveEscrows(review.walletId, list);
   }

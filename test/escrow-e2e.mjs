@@ -264,6 +264,14 @@ try {
   ok('the buyer\'s review shows the payment to their own address', await until(buyer.p, '[data-e-review-rows]', buyer.address));
   await buyer.p.click('[data-e-sign]');
   ok('sent: the Paid out panel', await until(buyer.p, '[data-e-sent]', 'Paid out of the escrow'));
+  // signing the same request again (a second click after a slow answer): it's already on its way, so it's done, not an error
+  await buyer.p.fill('[data-e-req-in]', refund);
+  await buyer.p.click('[data-e-req-read]');
+  if (await until(buyer.p, '[data-e-review]', null, 10000)) {
+    await buyer.p.click('[data-e-sign]');
+    ok('sending the same payout twice shows Paid out, not txn-already-in-mempool', await until(buyer.p, '[data-e-sent]', 'Paid out of the escrow')
+      && !(await buyer.p.isVisible('[data-e-req-error]')));
+  } else ok('sending the same payout twice shows Paid out, not txn-already-in-mempool', false, await buyer.p.textContent('[data-e-req-error]'));
   const t2 = cliJson('decoderawtransaction', cli('getrawtransaction', cliJson('getrawmempool')[0]));
   ok('one output, to the buyer', t2.vout.length === 1 && t2.vout[0].scriptPubKey.address === buyer.address);
   mine(1);
