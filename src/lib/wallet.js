@@ -10,7 +10,7 @@ import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
 import { serverUrl } from './server.js';
-import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks, escrows, saveEscrows, escrowInvites, saveEscrowInvites, escrowJoins, saveEscrowJoins, escrowRequests, saveEscrowRequests } from './records.js';
+import { outgoing, scheduled, updateScheduled, forgetWallet, locks, escrows, escrowInvites, escrowJoins, escrowRequests, mutate, changeOutgoing, changeScheduled, changeLocks, changeEscrows, changeEscrowInvites, changeEscrowJoins, changeEscrowRequests } from './records.js';
 import * as Relay from './relay.js';
 import { sha256 as sha256h } from '@noble/hashes/sha2.js';
 import * as E from './escrow.js';
@@ -65,6 +65,19 @@ async function unseal(vault, password) {
 
 async function load() {
   const got = await chrome.storage.local.get([WALLETS, OLD_VAULT]);
+  if (!got[WALLETS] && got[OLD_VAULT]) return navigator.locks.request(`tnw:${WALLETS}`, loadOnce);   // a one-time move
+  return normalize(got[WALLETS]);
+}
+
+function normalize(store) {
+  store ??= { v: 2, active: null, list: [] };
+  store.list = store.list.filter((w) => w.net === NET.hrp);
+  if (!store.list.some((w) => w.id === store.active)) store.active = store.list[0]?.id ?? null;
+  return store;
+}
+
+async function loadOnce() {
+  const got = await chrome.storage.local.get([WALLETS, OLD_VAULT]);
   let store = got[WALLETS];
   if (!store && got[OLD_VAULT]) {   // version 1: one wallet
     const r = got[OLD_VAULT];
@@ -79,7 +92,17 @@ async function load() {
   return store;
 }
 
-const save = (store) => chrome.storage.local.set({ [WALLETS]: store });
+// Changes the wallet list under the lock (records.js mutate): fn(store) changes it and returns false to
+// leave it unsaved; whatever else it returns is passed back.
+async function changeStore(fn) {
+  let out;
+  await mutate(WALLETS, async (raw) => {
+    const store = normalize(raw);
+    out = await fn(store);
+    return out === false ? undefined : store;
+  });
+  return out;
+}
 
 // [{ id, name, kind, address, backedUp }] and the active wallet's id. Nothing secret. backedUp is
 // true once the user has shown they have the backup (words checked, restored from words, saved
@@ -90,9 +113,11 @@ export async function listWallets() {
 }
 
 export async function setBackedUp(id, yes = true) {
-  const store = await load();
-  const w = store.list.find((x) => x.id === id);
-  if (w && !!w.backedUp !== yes) { w.backedUp = yes; await save(store); }
+  await changeStore((store) => {
+    const w = store.list.find((x) => x.id === id);
+    if (!w || !!w.backedUp === yes) return false;
+    w.backedUp = yes;
+  });
 }
 
 export async function hasVault() {
@@ -127,69 +152,67 @@ export async function openVault(password, id = null) {
  * Error('duplicate').
  */
 export async function addWallet({ kind, secret }, password, { name = null, address = null, replaceAll = false, backedUp = false } = {}) {
-  const store = replaceAll ? { v: 2, active: null, list: [] } : await load();
-  if (store.list.length && (await unseal(store.list[0].vault, password)) === null) throw new Error('password');
-  if (address && store.list.some((w) => w.address === address)) throw new Error('duplicate');
-  const id = crypto.randomUUID();
-  const n = store.list.length + 1;
-  store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, backedUp, vault: await seal(secret, password) });
-  store.active = id;
-  await save(store);
-  return id;
+  return changeStore(async (store) => {
+    if (replaceAll) { store.list = []; store.active = null; }
+    if (store.list.length && (await unseal(store.list[0].vault, password)) === null) throw new Error('password');
+    if (address && store.list.some((w) => w.address === address)) throw new Error('duplicate');
+    const id = crypto.randomUUID();
+    const n = store.list.length + 1;
+    store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, backedUp, vault: await seal(secret, password) });
+    store.active = id;
+    return id;
+  });
 }
 
 export async function setActiveWallet(id) {
-  const store = await load();
-  if (store.list.some((w) => w.id === id)) { store.active = id; await save(store); }
+  await changeStore((store) => { if (!store.list.some((w) => w.id === id)) return false; store.active = id; });
 }
 
 export async function renameWallet(id, name) {
-  const store = await load();
-  const w = store.list.find((x) => x.id === id);
   const clean = String(name).trim().slice(0, 40);
-  if (w && clean) { w.name = clean; await save(store); }
+  await changeStore((store) => { const w = store.list.find((x) => x.id === id); if (!w || !clean) return false; w.name = clean; });
 }
 
 // Records a wallet's first receive address (for the list, and to spot the same wallet added twice).
 export async function setWalletAddress(id, address) {
-  const store = await load();
-  const w = store.list.find((x) => x.id === id);
-  if (w && w.address !== address) { w.address = address; await save(store); }
+  await changeStore((store) => { const w = store.list.find((x) => x.id === id); if (!w || w.address === address) return false; w.address = address; });
 }
 
 // Removes one wallet; returns the id of the wallet that is active now, or null if none is left.
 export async function removeWallet(id) {
-  const store = await load();
-  store.list = store.list.filter((w) => w.id !== id);
-  if (store.active === id) store.active = store.list[0]?.id ?? null;
-  await save(store);
+  const active = await changeStore((store) => {
+    store.list = store.list.filter((w) => w.id !== id);
+    if (store.active === id) store.active = store.list[0]?.id ?? null;
+    return store.active;
+  });
   await forgetWallet(id);
-  return store.active;
+  return active;
 }
 
 // Re-encrypts every wallet under a new password. False if the current password is wrong.
 export async function changePassword(current, next) {
-  const store = await load();
-  const secrets = [];
-  for (const w of store.list) {
-    const secret = await unseal(w.vault, current);
-    if (secret === null) return false;
-    secrets.push(secret);
-  }
-  for (let i = 0; i < store.list.length; i++) store.list[i].vault = await seal(secrets[i], next);
-  await save(store);
-  return true;
+  const done = await changeStore(async (store) => {
+    const secrets = [];
+    for (const w of store.list) {
+      const secret = await unseal(w.vault, current);
+      if (secret === null) return false;
+      secrets.push(secret);
+    }
+    for (let i = 0; i < store.list.length; i++) store.list[i].vault = await seal(secrets[i], next);
+    return true;
+  });
+  return done === true;
 }
 
 // The public addresses the background checks for incoming payments (no secrets). True if changed.
 export async function setWatched(id, addresses) {
-  const store = await load();
-  const w = store.list.find((x) => x.id === id);
   const list = [...new Set(addresses)].slice(0, 100);
-  if (!w || JSON.stringify(w.watch) === JSON.stringify(list)) return false;
-  w.watch = list;
-  await save(store);
-  return true;
+  return (await changeStore((store) => {
+    const w = store.list.find((x) => x.id === id);
+    if (!w || JSON.stringify(w.watch) === JSON.stringify(list)) return false;
+    w.watch = list;
+    return true;
+  })) === true;
 }
 
 // ---------------------------------------------------------------- settings, address book
@@ -203,7 +226,7 @@ export async function getSettings() {
 }
 
 export async function setSettings(patch) {
-  await chrome.storage.local.set({ [SETTINGS]: { ...(await getSettings()), ...patch } });
+  await mutate(SETTINGS, (s) => ({ ...DEFAULT_SETTINGS, ...s, ...patch }));
 }
 
 const CONTACTS = 'contacts';
@@ -220,14 +243,11 @@ export async function saveContact(name, address) {
   scriptFromAddress(addr, NET);
   const clean = String(name).trim().slice(0, 40);
   if (!clean) throw new Error('Give the contact a name.');
-  const { [CONTACTS]: list = [] } = await chrome.storage.local.get(CONTACTS);
-  const rest = list.filter((c) => !(c.address === addr && c.net === NET.hrp));
-  await chrome.storage.local.set({ [CONTACTS]: [...rest, { name: clean, address: addr, net: NET.hrp }] });
+  await mutate(CONTACTS, (list = []) => [...list.filter((c) => !(c.address === addr && c.net === NET.hrp)), { name: clean, address: addr, net: NET.hrp }]);
 }
 
 export async function removeContact(address) {
-  const { [CONTACTS]: list = [] } = await chrome.storage.local.get(CONTACTS);
-  await chrome.storage.local.set({ [CONTACTS]: list.filter((c) => !(c.address === address && c.net === NET.hrp)) });
+  await mutate(CONTACTS, (list = []) => list.filter((c) => !(c.address === address && c.net === NET.hrp)));
 }
 
 export async function deleteVault() {
@@ -467,7 +487,7 @@ export async function recordOutgoing(walletId, plan, id, to, rate) {
     inputs: plan.tx.inputs.map((inp, k) => ({ txid: inp.txid, vout: inp.vout, amount: String(plan.prevouts[k].amount), script: bytesToHex(plan.prevouts[k].script), address: plan.keys[k].address })),
     outputs: plan.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
   };
-  await saveOutgoing(walletId, [rec, ...(await outgoing(walletId)).filter((r) => r.txid !== id)]);
+  await changeOutgoing(walletId, (list) => [rec, ...list.filter((r) => r.txid !== id)]);
   return rec;
 }
 
@@ -477,9 +497,7 @@ export function toSelf(wallet, rec) {
 }
 
 export async function updateOutgoing(walletId, id, patch) {
-  const list = await outgoing(walletId);
-  const r = list.find((x) => x.txid === id);
-  if (r) { Object.assign(r, patch); await saveOutgoing(walletId, list); }
+  await changeOutgoing(walletId, (list) => { const r = list.find((x) => x.txid === id); if (r) Object.assign(r, patch); });
 }
 
 /**
@@ -549,9 +567,10 @@ async function keepEscrow(walletId, keys, label, people = {}) {
   const script = E.escrowScript(keys);
   const escrow = { address: E.escrowAddress(script, NET), label: String(label || '').trim().slice(0, 40), script: bytesToHex(script),
     keys: keys.map(bytesToHex).sort(), created: Math.floor(Date.now() / 1000), people };
-  const list = await escrows(walletId);
-  if (list.some((x) => x.address === escrow.address)) throw new Error('This escrow is already in this wallet.');
-  await saveEscrows(walletId, [escrow, ...list]);
+  await changeEscrows(walletId, (list) => {
+    if (list.some((x) => x.address === escrow.address)) throw new Error('This escrow is already in this wallet.');
+    return [escrow, ...list];
+  });
   return escrow;
 }
 
@@ -582,7 +601,7 @@ export async function addEscrowFromDetails(walletId, wallet, text, label = null)
 }
 
 export async function removeEscrow(walletId, address) {
-  await saveEscrows(walletId, (await escrows(walletId)).filter((x) => x.address !== address));
+  await changeEscrows(walletId, (list) => list.filter((x) => x.address !== address));
 }
 
 // Each escrow with its coins: [{ ...escrow, coins, total, outgoing }]. outgoing: the transactions in the
@@ -682,11 +701,13 @@ export async function signAndSendEscrowRequest(wallet, review) {
   if (r.txid !== id) throw new Error('The node returned a different transaction id.');
   // kept with the escrow, so its history shows the exact amount and recipient (the explorer only knows totals)
   const pay = review.pays[0];
-  const list = await escrows(review.walletId);
-  const e = list.find((x) => x.address === review.escrow.address);
-  if (e && pay && !(e.payouts || []).some((x) => x.txid === r.txid)) {
-    e.payouts = [{ txid: r.txid, amount: String(pay.amount), to: pay.address, fee: String(review.fee), time: Math.floor(Date.now() / 1000) }, ...(e.payouts || [])].slice(0, 50);
-    await saveEscrows(review.walletId, list);
+  if (pay) {
+    await changeEscrows(review.walletId, (list) => {
+      const e = list.find((x) => x.address === review.escrow.address);
+      if (e && !(e.payouts || []).some((x) => x.txid === r.txid)) {
+        e.payouts = [{ txid: r.txid, amount: String(pay.amount), to: pay.address, fee: String(review.fee), time: Math.floor(Date.now() / 1000) }, ...(e.payouts || [])].slice(0, 50);
+      }
+    });
   }
   // tell the other two (the one who asked sees it approved; the third stops being asked)
   const base = await relayBase();
@@ -694,7 +715,7 @@ export async function signAndSendEscrowRequest(wallet, review) {
     const sender = E.escrowKey(wallet.master, NET), body = { escrow: review.escrow.address, txid: r.txid, request: review.id, amount: String(pay.amount), to: pay.address, fee: String(review.fee) };
     await Promise.allSettled(review.escrow.keys.filter((k) => k !== bytesToHex(sender.publicKey)).map(async (k) => Relay.send(base, k, await Relay.seal(sender, k, 'done', body))));
   }
-  await saveEscrowRequests(review.walletId, (await escrowRequests(review.walletId)).filter((x) => x.id !== review.id));
+  await changeEscrowRequests(review.walletId, (list) => list.filter((x) => x.id !== review.id));
   return r.txid;
 }
 
@@ -748,7 +769,7 @@ export async function createInvite(walletId, wallet, label, name) {
   if (!label) throw new Error('Give the escrow a name first, so the others know what they\'re joining.');
   if (!(await relayBase())) throw new Error('Invites need the escrow relay, which is turned off in Settings. Exchange escrow keys instead.');
   const id = bytesToHex(crypto.getRandomValues(new Uint8Array(8)));
-  await saveEscrowInvites(walletId, [{ id, label, name: cleanName(name), created: Math.floor(Date.now() / 1000), joined: [] }, ...(await escrowInvites(walletId))]);
+  await changeEscrowInvites(walletId, (list) => [{ id, label, name: cleanName(name), created: Math.floor(Date.now() / 1000), joined: [] }, ...list]);
   return INVITE + b64u(JSON.stringify({ v: 1, id, k: myEscrowKey(wallet), label, name: cleanName(name) }));
 }
 
@@ -761,11 +782,10 @@ export async function joinInvite(walletId, wallet, text, name) {
   try { inv = JSON.parse(unb64u(String(text).trim().slice(INVITE.length))); } catch { throw new Error('This invite is damaged. Ask for it again.'); }
   E.parseKey(inv.k);
   if (inv.k === myEscrowKey(wallet)) throw new Error('This is this wallet\'s own invite: send it to the other two people. (Switch wallets if you meant to join from another.)');
-  const joins = await escrowJoins(walletId);
-  if (joins.some((j) => j.id === inv.id)) throw new Error('This wallet has already joined this invite. The escrow appears by itself once everyone has joined.');
+  if ((await escrowJoins(walletId)).some((j) => j.id === inv.id)) throw new Error('This wallet has already joined this invite. The escrow appears by itself once everyone has joined.');
   await relaySend(wallet, inv.k, 'join', { invite: inv.id, ...me(wallet, name) });
   const j = { id: inv.id, label: String(inv.label || '').slice(0, 40), inviter: inv.k, inviterName: cleanName(inv.name), name: cleanName(name), at: Math.floor(Date.now() / 1000) };
-  await saveEscrowJoins(walletId, [j, ...joins]);
+  await changeEscrowJoins(walletId, (list) => [j, ...list.filter((x) => x.id !== j.id)]);
   return j;
 }
 
@@ -781,10 +801,11 @@ export function personFor(escrow, address) {
 }
 
 // One pass over this wallet's relay inbox. Returns what changed: { added: [escrow labels], requests: n }.
-let syncing = null;
+// One pass at a time across the extension's pages (popup, full tab): a page that finds another pass under way
+// skips its own rather than read and handle the same messages again.
 export function syncRelay(walletId, wallet) {
-  syncing ??= syncOnce(walletId, wallet).finally(() => { syncing = null; });
-  return syncing;
+  return navigator.locks.request('tnw:relay-pass', { ifAvailable: true },
+    (lock) => (lock ? syncOnce(walletId, wallet) : { added: [], requests: 0 }));
 }
 
 async function syncOnce(walletId, wallet) {
@@ -811,20 +832,19 @@ async function syncOnce(walletId, wallet) {
 }
 
 async function onJoin(walletId, wallet, o) {
-  const invites = await escrowInvites(walletId);
-  const inv = invites.find((x) => x.id === o.body.invite && !x.escrow);
-  if (!inv || o.from === myEscrowKey(wallet) || inv.joined.some((j) => j.key === o.from) || inv.joined.length >= 2) return;
-  inv.joined.push({ key: o.from, name: cleanName(o.body.name), address: cleanAddress(o.body.address) });
-  if (inv.joined.length === 2) {
-    const people = { [myEscrowKey(wallet)]: me(wallet, inv.name) };
-    for (const j of inv.joined) people[j.key] = { name: j.name, address: j.address };   // each said by themselves
-    const escrow = await keepEscrow(walletId, [E.escrowKey(wallet.master, NET).publicKey, ...inv.joined.map((j) => hexToBytes(j.key))], inv.label, people);
-    inv.escrow = escrow.address;
-    await saveEscrowInvites(walletId, invites);
-    await shareEscrow(wallet, escrow, inv.name);
-    return;
-  }
-  await saveEscrowInvites(walletId, invites);
+  let full = null;
+  await changeEscrowInvites(walletId, (invites) => {
+    const inv = invites.find((x) => x.id === o.body.invite && !x.escrow);
+    if (!inv || o.from === myEscrowKey(wallet) || inv.joined.some((j) => j.key === o.from) || inv.joined.length >= 2) return;
+    inv.joined.push({ key: o.from, name: cleanName(o.body.name), address: cleanAddress(o.body.address) });
+    if (inv.joined.length === 2) full = structuredClone(inv);
+  });
+  if (!full) return;
+  const people = { [myEscrowKey(wallet)]: me(wallet, full.name) };
+  for (const j of full.joined) people[j.key] = { name: j.name, address: j.address };   // each said by themselves
+  const escrow = await keepEscrow(walletId, [E.escrowKey(wallet.master, NET).publicKey, ...full.joined.map((j) => hexToBytes(j.key))], full.label, people);
+  await changeEscrowInvites(walletId, (invites) => { const inv = invites.find((x) => x.id === full.id); if (inv) inv.escrow = escrow.address; });
+  await shareEscrow(wallet, escrow, full.name);
 }
 
 async function onEscrow(walletId, wallet, o) {
@@ -833,52 +853,54 @@ async function onEscrow(walletId, wallet, o) {
   const d = JSON.parse(unb64u(t.slice(DETAILS.length)));
   const keys = (d.keys || []).map(E.parseKey).map(bytesToHex);
   if (!keys.includes(myEscrowKey(wallet)) || !keys.includes(o.from)) return null;   // must include us, and come from one of the three
-  const list = await escrows(walletId);
   const fromSays = { name: cleanName(o.body.name), address: cleanAddress(o.body.address) };
-  const script = E.escrowScript(keys.map(hexToBytes));
-  const known = list.find((x) => x.address === E.escrowAddress(script, NET));
-  if (known) {
-    known.people = { ...(known.people || {}), [o.from]: fromSays };
-    await saveEscrows(walletId, list);
-    return null;
-  }
-  const joins = await escrowJoins(walletId);
-  const j = joins.find((x) => x.inviter === o.from && x.label === d.label);
+  const address = E.escrowAddress(E.escrowScript(keys.map(hexToBytes)), NET);
+  let known = false;
+  await changeEscrows(walletId, (list) => {
+    const x = list.find((e) => e.address === address);
+    if (x) { known = true; x.people = { ...(x.people || {}), [o.from]: fromSays }; }
+  });
+  if (known) return null;
+  const j = (await escrowJoins(walletId)).find((x) => x.inviter === o.from && x.label === d.label);
   const escrow = await keepEscrow(walletId, keys.map(hexToBytes), d.label, { [myEscrowKey(wallet)]: me(wallet, j?.name || ''), [o.from]: fromSays });
-  if (j) await saveEscrowJoins(walletId, joins.filter((x) => x !== j));
+  if (j) await changeEscrowJoins(walletId, (list) => list.filter((x) => x.id !== j.id));
   await introduce(wallet, escrow, j?.name || '').catch(() => {});
   return escrow;
 }
 
 async function onMember(walletId, o) {
-  const list = await escrows(walletId);
-  const x = list.find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
-  if (!x) return;
-  x.people = { ...(x.people || {}), [o.from]: { name: cleanName(o.body.name), address: cleanAddress(o.body.address) } };
-  await saveEscrows(walletId, list);
+  await changeEscrows(walletId, (list) => {
+    const x = list.find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
+    if (x) x.people = { ...(x.people || {}), [o.from]: { name: cleanName(o.body.name), address: cleanAddress(o.body.address) } };
+  });
 }
 
 async function onRequest(walletId, o) {
   const x = (await escrows(walletId)).find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
   const text = String(o.body.request || '');
   if (!x || !text.startsWith(REQUEST)) return 0;
-  const list = await escrowRequests(walletId);
   const id = idOf(text);
-  if (list.some((r) => r.id === id)) return 0;
-  await saveEscrowRequests(walletId, [{ id, escrow: x.address, from: o.from, request: text, at: o.t }, ...list]);
-  return 1;
+  let added = 0;
+  await changeEscrowRequests(walletId, (list) => {
+    if (list.some((r) => r.id === id)) return;
+    added = 1;
+    return [{ id, escrow: x.address, from: o.from, request: text, at: o.t }, ...list];
+  });
+  return added;
 }
 
 async function onDone(walletId, o) {
-  const list = await escrows(walletId);
-  const x = list.find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
-  if (!x) return;
   const txid = String(o.body.txid || '');
-  if (/^[0-9a-f]{64}$/.test(txid) && !(x.payouts || []).some((p) => p.txid === txid)) {
-    x.payouts = [{ txid, amount: String(BigInt(o.body.amount)), to: cleanAddress(o.body.to), fee: String(BigInt(o.body.fee)), time: o.t, by: o.from }, ...(x.payouts || [])].slice(0, 50);
-    await saveEscrows(walletId, list);
-  }
-  await saveEscrowRequests(walletId, (await escrowRequests(walletId)).filter((r) => r.id !== o.body.request));   // the same request text has the same id everywhere
+  const entry = /^[0-9a-f]{64}$/.test(txid) ? { txid, amount: String(BigInt(o.body.amount)), to: cleanAddress(o.body.to), fee: String(BigInt(o.body.fee)), time: o.t, by: o.from } : null;
+  let ours = false;
+  await changeEscrows(walletId, (list) => {
+    const x = list.find((e) => e.address === o.body.escrow && e.keys.includes(o.from));
+    if (!x) return;
+    ours = true;
+    if (entry && !(x.payouts || []).some((p) => p.txid === txid)) x.payouts = [entry, ...(x.payouts || [])].slice(0, 50);
+  });
+  if (!ours) return;
+  await changeEscrowRequests(walletId, (list) => list.filter((r) => r.id !== o.body.request));   // the same request text has the same id everywhere
 }
 
 // ---------------------------------------------------------------- the permanent address
@@ -897,16 +919,12 @@ export async function permanentAddress(walletId) {
 
 // Sets (or, with an empty value, clears) the permanent address. Throws unless it's this wallet's.
 export async function setPermanentAddress(walletId, wallet, address) {
-  const { [PERMANENT]: all = {} } = await chrome.storage.local.get(PERMANENT);
   const addr = String(address || '').trim().toLowerCase();
-  if (!addr) {
-    delete all[walletId];
-  } else {
+  if (addr) {
     scriptFromAddress(addr, NET);   // throws if it isn't an address of this network
     if (!wallet.keys.has(addr)) throw new Error('That isn\'t one of this wallet\'s addresses. Change sent there would be lost, so only this wallet\'s own addresses can be used.');
-    all[walletId] = addr;
   }
-  await chrome.storage.local.set({ [PERMANENT]: all });
+  const all = await mutate(PERMANENT, (cur = {}) => { if (addr) cur[walletId] = addr; else delete cur[walletId]; return cur; });
   return all[walletId] || null;
 }
 
@@ -1059,7 +1077,7 @@ export async function schedule(walletId, prep, to, rate) {
     inputs: plan.tx.inputs.map((inp, k) => ({ txid: inp.txid, vout: inp.vout, amount: String(plan.prevouts[k].amount), script: bytesToHex(plan.prevouts[k].script), address: plan.keys[k].address })),
     outputs: plan.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
   };
-  await saveScheduled(walletId, [rec, ...(await scheduled(walletId))]);
+  await changeScheduled(walletId, (list) => [rec, ...list]);
   return fellBack ? { ...rec, fellBack, aside: sumIn(plan) } : rec;
 }
 
@@ -1125,8 +1143,7 @@ export async function prepareLock(walletId, wallet, state, amount, rate, locktim
 
 // Keeps a lock (public data) once the payment into it has been sent.
 export async function recordLock(walletId, lock, id) {
-  const list = await locks(walletId);
-  await saveLocks(walletId, [{ ...lock, created: Math.floor(Date.now() / 1000), txid: id, status: 'locked' }, ...list.filter((l) => l.address !== lock.address)]);
+  await changeLocks(walletId, (list) => [{ ...lock, created: Math.floor(Date.now() / 1000), txid: id, status: 'locked' }, ...list.filter((l) => l.address !== lock.address)]);
 }
 
 // Each kept lock with its coins: [{ ...lock, coins: [{ txid, vout, amount }], total }]. A lock still waiting
@@ -1165,9 +1182,7 @@ export async function unlock(walletId, wallet, state, lock, rate) {
     throw e;
   }
   if (r.txid !== txid(tx)) throw new Error('The node returned a different transaction id.');
-  const list = await locks(walletId);
-  const l = list.find((x) => x.address === lock.address);
-  if (l) { l.status = 'unlocked'; l.unlockedBy = r.txid; await saveLocks(walletId, list); }
+  await changeLocks(walletId, (list) => { const l = list.find((x) => x.address === lock.address); if (l) { l.status = 'unlocked'; l.unlockedBy = r.txid; } });
   return { txid: r.txid, fee, amount: lock.total - fee };
 }
 
@@ -1181,8 +1196,7 @@ export async function findLock(walletId, wallet, locktime) {
   const r = await api(`activity?addresses=${candidates.map((c) => c.address).join(',')}`);
   const hit = candidates.find((c) => r.activity[c.address]?.tx_count > 0);
   if (!hit) return null;
-  const list = await locks(walletId);
-  if (!list.some((l) => l.address === hit.address)) await saveLocks(walletId, [{ ...hit, created: Math.floor(Date.now() / 1000), txid: null, status: 'locked' }, ...list]);
+  await changeLocks(walletId, (list) => (list.some((l) => l.address === hit.address) ? list : [{ ...hit, created: Math.floor(Date.now() / 1000), txid: null, status: 'locked' }, ...list]));
   return hit;
 }
 

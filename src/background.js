@@ -12,6 +12,7 @@ import { serverUrl } from './lib/server.js';
 import { formatNorth } from './lib/northtx.js';
 import { SITE_ORIGINS } from './lib/sitepay.js';
 import { releaseDue } from './lib/scheduled.js';
+import { mutate } from './lib/records.js';
 
 const WATCH_ALARM = 'watch';
 
@@ -46,7 +47,7 @@ async function syncSiteScripts() {
   if (have.length && (!want || have.length !== SITE_SCRIPTS.length)) await chrome.scripting.unregisterContentScripts();
   if (want && have.length !== SITE_SCRIPTS.length) await chrome.scripting.registerContentScripts(SITE_SCRIPTS);
   // access taken away in chrome://extensions: the setting follows
-  if (settings?.sitePayments && !granted) await chrome.storage.local.set({ settings: { ...settings, sitePayments: false } });
+  if (settings?.sitePayments && !granted) await mutate('settings', (s) => ({ ...s, sitePayments: false }));
 }
 chrome.permissions.onAdded.addListener(syncSiteScripts);
 chrome.permissions.onRemoved.addListener(syncSiteScripts);
@@ -100,9 +101,8 @@ async function checkIncoming() {
   }
   await chrome.storage.local.set({ seen });
   if (fresh) {
-    const { unseen = 0 } = await chrome.storage.local.get('unseen');
-    await chrome.storage.local.set({ unseen: unseen + fresh });
-    chrome.action.setBadgeText({ text: String(Math.min(unseen + fresh, 99)) });
+    const unseen = await mutate('unseen', (n = 0) => n + fresh);
+    chrome.action.setBadgeText({ text: String(Math.min(unseen, 99)) });
     chrome.action.setBadgeBackgroundColor({ color: '#141414' });
   }
 }

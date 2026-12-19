@@ -5,6 +5,7 @@ import { newWords, normalizeWords, wordsAreValid } from '../lib/northkeys.js';
 import { formatNorth, parseNorth } from '../lib/northtx.js';
 import * as W from '../lib/wallet.js';
 import { masterKeyFromCore } from '../lib/coreimport.js';
+import { mutate } from '../lib/records.js';
 import { startSession, sessionSecrets, addToSession, removeFromSession, touchSession, lockNow } from '../session.js';
 import { NAME, REGTEST, NET, AUTO_LOCK_MINUTES } from '../config.js';
 import { DEFAULT_SERVER, serverUrl, serverOrigin } from '../lib/server.js';
@@ -1947,7 +1948,7 @@ async function start() {
   if (new URLSearchParams(location.search).has('full')) document.body.classList.add('full');
   // opening the wallet counts as seeing any "NORTH arrived" notifications
   chrome.action.setBadgeText({ text: '' });
-  chrome.storage.local.set({ unseen: 0 });
+  mutate('unseen', () => 0);
   q('[data-version]').textContent = `${NAME} ${chrome.runtime.getManifest().version}`;
   loadServer();
   if (!(await W.hasVault())) return (await resumeDraft()) || show('welcome');
