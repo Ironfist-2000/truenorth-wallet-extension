@@ -162,9 +162,14 @@ try {
     await openEscrow();
     ok(`${n}: Escrow screen shows it with 10`, await until(p, `[data-escrows] li[data-escrow="${escrow.address}"] .num`, '10', 15000));
   }
+  // text left in A's Escrow screen doesn't follow into B
+  await switchTo('A'); await openEscrow();
+  await p.fill('[data-e-req-in]', 'truenorth-escrow-request:left-over'); await p.fill('[data-e-details]', 'truenorth-escrow:left-over');
+  await switchTo('B'); await openEscrow();
+  ok('switching wallets clears the Escrow screen\'s boxes', (await p.inputValue('[data-e-req-in]')) === '' && (await p.inputValue('[data-e-details]')) === '');
   // a wallet without the escrow: switching to it from one with it never shows the escrow, not even for a moment
   await worker.evaluate(async (id) => { const { escrows } = await chrome.storage.local.get('escrows'); delete escrows[id]; await chrome.storage.local.set({ escrows }); }, ids.C);
-  await switchTo('B');
+  await switchTo('A'); await switchTo('B');
   ok('B still shows it', await until(p, `[data-h-escrow="${escrow.address}"]`, '10', 15000));
   await p.click('[data-to="wallets"].account-name');
   const watch = p.evaluate(() => new Promise((res) => { let seen = false; const t0 = Date.now();

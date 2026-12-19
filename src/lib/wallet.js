@@ -579,15 +579,33 @@ export async function removeEscrow(walletId, address) {
   await saveEscrows(walletId, (await escrows(walletId)).filter((x) => x.address !== address));
 }
 
-// Each escrow with its coins: [{ ...escrow, coins, total }].
+// Each escrow with its coins: [{ ...escrow, coins, total, outgoing }]. outgoing: the transactions in the
+// mempool spending its coins (a payout on its way, seen by all three wallets, not only the one that sent it).
 export async function escrowBalances(walletId) {
   const list = await escrows(walletId);
   if (!list.length) return [];
   const r = await api(`utxos?addresses=${list.map((x) => x.address).join(',')}`);
   return list.map((x) => {
-    const coins = (r.utxos[x.address] || []).filter((u) => !u.spent_in_mempool_by).map((u) => ({ txid: u.txid, vout: u.vout, amount: BigInt(u.amount) }));
-    return { ...x, coins, total: coins.reduce((n, c) => n + c.amount, 0n) };
+    const all = r.utxos[x.address] || [];
+    const coins = all.filter((u) => !u.spent_in_mempool_by).map((u) => ({ txid: u.txid, vout: u.vout, amount: BigInt(u.amount) }));
+    const outgoing = [...new Set(all.map((u) => u.spent_in_mempool_by).filter(Boolean))];
+    return { ...x, coins, total: coins.reduce((n, c) => n + c.amount, 0n), outgoing };
   });
+}
+
+// An escrow's payments in and out, newest first: [{ txid, time, delta, confirmations, pending }]. Confirmed ones
+// from the explorer; payouts this wallet sent (exact amounts) and any in the mempool are added as pending.
+export async function escrowHistory(walletId, escrow) {
+  let list = [];
+  try { list = await history([escrow.address]); } catch { /* shown without the confirmed part */ }
+  const known = new Set(list.map((t) => t.txid));
+  const sent = ((await escrows(walletId)).find((x) => x.address === escrow.address)?.payouts || []);
+  const extra = [
+    ...sent.filter((p) => !known.has(p.txid)).map((p) => ({ txid: p.txid, time: p.time, delta: -(BigInt(p.amount) + BigInt(p.fee)), pending: true, paid: BigInt(p.amount), to: p.to })),
+    ...(escrow.outgoing || []).filter((id) => !known.has(id) && !sent.some((p) => p.txid === id)).map((id) => ({ txid: id, time: Math.floor(Date.now() / 1000), delta: null, pending: true })),
+  ];
+  const byId = new Map(sent.map((p) => [p.txid, p]));
+  return [...extra, ...list.map((t) => ({ ...t, paid: byId.has(t.txid) ? BigInt(byId.get(t.txid).amount) : null, to: byId.get(t.txid)?.to }))];
 }
 
 /**
@@ -631,7 +649,7 @@ export async function readEscrowRequest(walletId, wallet, text) {
   const total = prepared.coins.reduce((n, c) => n + c.amount, 0n);
   const outs = prepared.tx.outputs;
   return {
-    escrow, prepared, script, first: { publicKey: signer, signatures },
+    walletId, escrow, prepared, script, first: { publicKey: signer, signatures },
     pays: outs.filter((o) => bytesToHex(o.script) !== back).map((o) => ({ address: addressOf(o.script), amount: o.amount })),
     change: outs.filter((o) => bytesToHex(o.script) === back).reduce((n, o) => n + o.amount, 0n),
     fee: total - outs.reduce((n, o) => n + o.amount, 0n),
@@ -645,6 +663,14 @@ export async function signAndSendEscrowRequest(wallet, review) {
   const tx = E.finishPayout(review.prepared, review.script, review.escrow.keys.map(hexToBytes), review.first, mine);
   const r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(tx)) }) });
   if (r.txid !== txid(tx)) throw new Error('The node returned a different transaction id.');
+  // kept with the escrow, so its history shows the exact amount and recipient (the explorer only knows totals)
+  const pay = review.pays[0];
+  const list = await escrows(review.walletId);
+  const e = list.find((x) => x.address === review.escrow.address);
+  if (e && pay) {
+    e.payouts = [{ txid: r.txid, amount: String(pay.amount), to: pay.address, fee: String(review.fee), time: Math.floor(Date.now() / 1000) }, ...(e.payouts || [])].slice(0, 50);
+    await saveEscrows(review.walletId, list);
+  }
   return r.txid;
 }
 

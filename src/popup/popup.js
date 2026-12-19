@@ -24,6 +24,8 @@ const sendError = (msg) => (/enough|funds/i.test(msg) ? NOT_ENOUGH : msg);
 let permanent = null;   // the wallet's permanent address (W.permanentAddress), or null
 
 let wallet = null;        // { id, kind, secret, master, keys } while open
+let payingFrom = null;     // the escrow being paid out of
+let review = null;         // a request read for signing
 let state = null;         // the last refresh
 let plan = null;          // the payment under review
 let sendAll = false;      // the amount came from Max
@@ -329,6 +331,10 @@ function closeWallet() {
   q('[data-pending]').textContent = '';
   q('[data-history]').replaceChildren();
   q('[data-h-escrows]').hidden = true;   // the next wallet's own escrows replace these, not a moment later
+  // the Escrow screen's work in progress belongs to this wallet: nothing typed or pasted follows into the next
+  for (const sel of ['[data-e-req-in]', '[data-e-details]', '[data-e-key1]', '[data-e-key2]', '[data-e-label]', '[data-e-to]', '[data-e-amount]', '[data-e-request]']) q(sel).value = '';
+  for (const sel of ['[data-e-pay]', '[data-e-review]', '[data-e-sent]', '[data-e-request-box]']) q(sel).hidden = true;
+  payingFrom = review = null;
   q('[data-h-escrow-rows]').replaceChildren();
   q('[data-shown-words]').replaceChildren();
   q('[data-shown-key]').replaceChildren();
@@ -1325,8 +1331,6 @@ q('[data-find]').addEventListener('click', async () => {
 // ---------------------------------------------------------------- escrow
 
 let escrowsShown = [];
-let payingFrom = null;     // the escrow being paid out of
-let review = null;         // a request read for signing
 
 q('[data-to-escrow]').addEventListener('click', openEscrows);
 async function openEscrows() {
@@ -1386,6 +1390,31 @@ async function renderEscrows() {
       ...(x.total > 0n ? [btn('Pay out', () => startPayout(x), 'ePayout')] : []),
     );
     li.append(kind, what, amount, actions);
+    const hist = Object.assign(document.createElement('ul'), { className: 'e-history' });
+    hist.dataset.eHistory = x.address;
+    li.append(hist);
+    fillEscrowHistory(x, hist, mine);
+    return li;
+  }));
+}
+
+// Under each escrow: what was paid in and out, with status; a line opens the transaction on the explorer.
+async function fillEscrowHistory(x, ul, mine) {
+  const list = await W.escrowHistory(wallet.id, x);
+  if (mine !== session) return;
+  const day = (t) => new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  ul.replaceChildren(...list.slice(0, 6).map((t) => {
+    const li = document.createElement('li');
+    li.dataset.eTx = t.txid;
+    const what = t.delta === null ? 'Payout on its way'
+      : t.delta >= 0n ? `Paid in +${fmt(t.delta)}`
+        : t.paid !== null && t.paid !== undefined ? `Paid out −${fmt(t.paid)}` : `Paid out −${fmt(-t.delta)} (with the fee)`;
+    const left = Object.assign(document.createElement('span'), { textContent: what });
+    const right = Object.assign(document.createElement('span'), { textContent: t.pending || !t.confirmations ? 'Pending' : day(t.time) });
+    if (t.pending || !t.confirmations) right.className = 'pending';
+    li.title = t.to ? `To ${t.to}` : t.txid;
+    li.append(left, right);
+    li.addEventListener('click', () => chrome.tabs.create({ url: `${explorer}/tx/${t.txid}` }));
     return li;
   }));
 }
@@ -1440,22 +1469,51 @@ q('[data-e-req-read]').addEventListener('click', async () => {
 });
 q('[data-e-sign]').addEventListener('click', async (e) => {
   if (!review) return;
-  e.target.disabled = true;
+  const btn = e.target, was = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Signing and sending…';
   error('[data-e-req-error]');
   try {
-    const id = await W.signAndSendEscrowRequest(wallet, review);
+    const r = review;
+    const id = await W.signAndSendEscrowRequest(wallet, r);
     q('[data-e-review]').hidden = true;
-    q('[data-e-sent]').textContent = `Sent: transaction ${id.slice(0, 16)}…`;
+    const dl = q('[data-e-sent-rows]');
+    const row = (k, v, mono) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v, className: mono ? 'mono small' : '' })];
+    dl.replaceChildren(
+      ...row('From', r.escrow.label || 'the escrow'),
+      ...r.pays.flatMap((x) => [...row('Paid', `${fmt(x.amount)} NORTH`), ...row('To', x.address, true)]),
+      ...row('Stays in the escrow', `${fmt(r.change)} NORTH`),
+      ...row('Network fee', `${fmt(r.fee)} NORTH`),
+    );
+    q('[data-e-sent-link]').href = `${explorer}/tx/${id}`;
     q('[data-e-sent]').hidden = false;
+    q('[data-e-sent]').scrollIntoView({ block: 'nearest' });
     q('[data-e-req-in]').value = '';
     review = null;
+    followEscrowPayout(id);
     setTimeout(renderEscrows, 3000);
   } catch (err) {
     const why = String(err.message || err);
     error('[data-e-req-error]', /missing-inputs|inputs-missingorspent|conflict/i.test(why)
       ? 'These coins have already been paid out of the escrow, so this request can\'t be sent.' : why);
-  } finally { e.target.disabled = false; }
+  } finally { btn.disabled = false; btn.textContent = was; }
 });
+
+// The sent payout's status, until it's confirmed (then the escrow's history shows it from the explorer).
+async function followEscrowPayout(id) {
+  const mine = session, status = q('[data-e-sent-status]');
+  status.textContent = PENDING_STATUS;
+  for (let i = 0; i < 90 && mine === session && !q('[data-e-sent]').hidden; i++) {
+    await new Promise((r) => setTimeout(r, 10000));
+    const s = await W.txStatus(id);
+    if (mine !== session) return;
+    if (s && s.confirmations > 0) {
+      status.textContent = confirmedStatus(s);
+      for (const wait of [0, 20000, 30000]) { await new Promise((r) => setTimeout(r, wait)); if (mine === session) renderEscrows(); }
+      return;
+    }
+  }
+}
 
 q('[data-e-create]').addEventListener('submit', async (e) => {
   e.preventDefault();

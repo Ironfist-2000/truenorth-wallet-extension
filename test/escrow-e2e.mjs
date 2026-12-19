@@ -231,7 +231,14 @@ try {
   ok('review: Car sale, pays 6 NORTH to the seller\'s address, what stays, the fee', rows.includes('Car sale') && rows.includes('6 NORTH') && rows.includes(seller.address) && rows.includes('Stays in the escrow') && rows.includes('Network fee'), rows);
   if (process.env.SHOTS) await seller.p.screenshot({ path: `${process.env.SHOTS}/escrow-review.png`, fullPage: true });
   await seller.p.click('[data-e-sign]');
-  ok('signed and sent', await until(seller.p, '[data-e-sent]', 'Sent: transaction'));
+  ok('signed and sent: a Paid out panel with the amount and status', await until(seller.p, '[data-e-sent]', 'Paid out of the escrow')
+    && (await seller.p.textContent('[data-e-sent-rows]')).includes('6 NORTH') && (await seller.p.textContent('[data-e-sent-status]')).includes('Pending'));
+  ok('the panel links the transaction on the explorer', /\/tx\/[0-9a-f]{64}$/.test(await seller.p.getAttribute('[data-e-sent-link]', 'href')));
+  ok('the escrow\'s history shows the payout as pending, with its exact amount', await until(seller.p, `[data-e-history="${escrow.address}"]`, 'Paid out −6', 15000)
+    && (await seller.p.textContent(`[data-e-history="${escrow.address}"]`)).includes('Pending'));
+  if (process.env.SHOTS) { await seller.p.locator('[data-e-sent]').scrollIntoViewIfNeeded(); await seller.p.screenshot({ path: `${process.env.SHOTS}/escrow-paid.png` }); await seller.p.locator(`[data-e-history="${escrow.address}"]`).scrollIntoViewIfNeeded(); await seller.p.screenshot({ path: `${process.env.SHOTS}/escrow-history.png` }); }
+  await buyer.openEscrow();
+  ok('the other wallets see a payout on its way before it confirms', await until(buyer.p, `[data-e-history="${escrow.address}"]`, 'Payout on its way', 15000));
   const pool = cliJson('getrawmempool');
   ok('the payout is in the mempool', pool.length === 1);
   const tx = cliJson('decoderawtransaction', cli('getrawtransaction', pool[0]));
@@ -256,7 +263,7 @@ try {
   await buyer.p.click('[data-e-req-read]');
   ok('the buyer\'s review shows the payment to their own address', await until(buyer.p, '[data-e-review-rows]', buyer.address));
   await buyer.p.click('[data-e-sign]');
-  ok('sent', await until(buyer.p, '[data-e-sent]', 'Sent'));
+  ok('sent: the Paid out panel', await until(buyer.p, '[data-e-sent]', 'Paid out of the escrow'));
   const t2 = cliJson('decoderawtransaction', cli('getrawtransaction', cliJson('getrawmempool')[0]));
   ok('one output, to the buyer', t2.vout.length === 1 && t2.vout[0].scriptPubKey.address === buyer.address);
   mine(1);

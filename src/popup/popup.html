@@ -405,7 +405,12 @@
           <p class="warn small">Signing sends this payment now. Check the address and amount with the person who asked.</p>
           <button class="btn primary" type="button" data-e-sign>Sign and send</button>
         </div>
-        <p class="muted small" data-e-sent hidden></p>
+        <div class="e-done" data-e-sent role="status" hidden>
+          <p class="e-done-title"><svg class="ic"><use href="#i-check" /></svg> <strong>Paid out of the escrow</strong></p>
+          <dl class="rows" data-e-sent-rows></dl>
+          <p class="small" data-e-sent-status></p>
+          <p class="small"><a data-e-sent-link target="_blank" rel="noopener">View on the explorer</a></p>
+        </div>
       </div>
 
       <div class="card">
