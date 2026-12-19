@@ -914,6 +914,7 @@ async function loadHistoryOnce() {
   }
   if (mine !== session) return;
   q('[data-history-error]').hidden = true;
+  renderActivityEscrows(mine);
   const mineOut = await W.outgoing(wallet.id);
   const waiting = (await W.scheduled(wallet.id)).filter((r) => r.status === 'waiting');
   const lockAddrs = new Set((await W.locks(wallet.id)).map((l) => l.address));
@@ -1325,14 +1326,33 @@ let escrowsShown = [];
 let payingFrom = null;     // the escrow being paid out of
 let review = null;         // a request read for signing
 
-q('[data-to-escrow]').addEventListener('click', async () => {
+q('[data-to-escrow]').addEventListener('click', openEscrows);
+async function openEscrows() {
   show('escrow');
   q('[data-e-mykey]').textContent = W.myEscrowKey(wallet);
   q('[data-e-pay]').hidden = true;
   for (const sel of ['[data-e-review]', '[data-e-sent]']) q(sel).hidden = true;
   for (const sel of ['[data-e-error]', '[data-e-req-error]', '[data-e-create-error]', '[data-e-add-error]']) error(sel);
   await renderEscrows();
-});
+}
+
+// Activity: the escrows holding coins, for every party, not only the one who sent to it (the others never
+// open Send). Each row opens the Escrow screen. Empty escrows (not funded yet, or paid out) stay under Send.
+async function renderActivityEscrows(mine) {
+  let list;
+  try { list = (await W.escrowBalances(wallet.id)).filter((x) => x.total > 0n); } catch { return; }   // the screen itself says why
+  if (mine !== session) return;
+  q('[data-h-escrows]').hidden = !list.length;
+  q('[data-h-escrow-rows]').replaceChildren(...list.map((x) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'plan-row' });
+    b.dataset.hEscrow = x.address;
+    b.innerHTML = '<span class="kind"><svg class="ic"><use href="#i-book" /></svg></span><span class="what"><span class="t"></span><span class="sub"></span></span><svg class="ic sm chev"><use href="#i-chevron" /></svg>';   // our own markup
+    b.querySelector('.t').textContent = x.label || 'Escrow';
+    b.querySelector('.sub').textContent = `${fmt(x.total)} NORTH held, 2 of 3 to pay out`;
+    b.addEventListener('click', openEscrows);
+    return b;
+  }));
+}
 
 const copyText = async (text, btn, done) => {
   try { await navigator.clipboard.writeText(text); const was = btn.textContent; btn.textContent = done; setTimeout(() => { btn.textContent = was; }, 1500); }

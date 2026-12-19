@@ -189,6 +189,14 @@ try {
   w('sendtoaddress', escrow.address, '10'); mine(1);
   for (const x of [buyer, seller, referee]) { await x.openEscrow(); ok(`${x.name} sees 10 NORTH in the escrow`, await until(x.p, `[data-escrows] li[data-escrow="${escrow.address}"] .num`, '10')); }
   if (process.env.SHOTS) await buyer.p.screenshot({ path: `${process.env.SHOTS}/escrow-list.png`, fullPage: true });
+  // Activity lists it too, for every party (the seller and referee never go to Send), and opens the Escrow screen
+  for (const x of [seller, referee]) {
+    await x.p.reload(); await x.p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
+    ok(`${x.name}'s Activity shows the escrow with its 10 NORTH`, await until(x.p, `[data-h-escrow="${escrow.address}"]`, '10'));
+  }
+  if (process.env.SHOTS) await seller.p.screenshot({ path: `${process.env.SHOTS}/activity-escrows.png`, fullPage: true });
+  await seller.p.click(`[data-h-escrow="${escrow.address}"]`);
+  ok('clicking it opens the Escrow screen', await until(seller.p, '[data-view="escrow"]:not([hidden]) [data-escrows] li', 'Car sale'));
 
   // ---- 5. the deal goes through: the buyer prepares 6 to the seller, the seller checks and signs
   await buyer.p.click(`[data-e-payout="${escrow.address}"]`);
@@ -251,6 +259,7 @@ try {
   ok('one output, to the buyer', t2.vout.length === 1 && t2.vout[0].scriptPubKey.address === buyer.address);
   mine(1);
   await seller.openEscrow();
+  ok('a paid-out escrow leaves Activity', await (async () => { await referee.p.reload(); await referee.p.waitForSelector('[data-view="open"]:not([hidden])'); await sleep(3000); return referee.p.$eval('[data-h-escrows]', (e) => e.hidden); })());
   ok('the escrow is empty for everyone, with no Pay out button', await until(seller.p, `[data-escrows] li[data-escrow="${escrow.address}"] .num`, '0') && !(await seller.p.$(`[data-e-payout="${escrow.address}"]`)));
   // a request for coins already spent is refused by the network, with the reason shown
   await seller.p.fill('[data-e-req-in]', request);

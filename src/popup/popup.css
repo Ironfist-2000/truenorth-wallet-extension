@@ -214,6 +214,7 @@ input[type="datetime-local"] { color-scheme: light dark; }
 /* Plan ahead (bottom of the Send tab): locked coins and escrow */
 .plan { display: grid; gap: 2px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .plan .label { margin: 0 4px 8px; }
+.plan.h-escrows { margin: 0 0 12px; padding: 0 0 12px; border-top: 0; border-bottom: 1px solid var(--line); }
 .plan-row { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; border: 0; border-radius: 12px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .plan-row:hover, .plan-row:focus-visible { background: var(--raise); }
 .plan-row .kind { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--raise); color: var(--muted); }
