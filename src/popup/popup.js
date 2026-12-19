@@ -328,6 +328,8 @@ function closeWallet() {
   q('[data-spendable]').textContent = '–';
   q('[data-pending]').textContent = '';
   q('[data-history]').replaceChildren();
+  q('[data-h-escrows]').hidden = true;   // the next wallet's own escrows replace these, not a moment later
+  q('[data-h-escrow-rows]').replaceChildren();
   q('[data-shown-words]').replaceChildren();
   q('[data-shown-key]').replaceChildren();
   resetSend();
