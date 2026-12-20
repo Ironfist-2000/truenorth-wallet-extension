@@ -339,6 +339,7 @@ function closeWallet() {
   q('[data-h-escrow-rows]').replaceChildren();
   q('[data-shown-words]').replaceChildren();
   q('[data-shown-key]').replaceChildren();
+  q('[data-h-updated]').textContent = '';
   resetSend();
 }
 
@@ -923,6 +924,7 @@ async function loadHistoryOnce() {
   }
   if (mine !== session) return;
   q('[data-history-error]').hidden = true;
+  q('[data-h-updated]').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   renderActivityEscrows(mine);
   const mineOut = await W.outgoing(wallet.id);
   const waiting = (await W.scheduled(wallet.id)).filter((r) => r.status === 'waiting');
@@ -1353,6 +1355,28 @@ async function relayPass(force = false) {
   lastRelayPass = { id, at: Date.now() };
   try { const r = await W.syncRelay(id, wallet); return r.added.length + r.requests > 0; } catch { return false; }
 }
+
+// Activity's Refresh: balance, list and escrow messages now, rather than at the next 30-second refresh.
+q('[data-h-refresh]').addEventListener('click', async () => {
+  const btn = q('[data-h-refresh]');
+  if (!wallet || btn.disabled) return;
+  const mine = session;
+  btn.disabled = true;
+  q('[data-h-refresh-icon]').classList.add('spin');
+  q('[data-h-refresh-label]').textContent = 'Refreshing…';
+  try {
+    lastRelayPass = { id: null, at: 0 };   // check the relay now, not after its 15 s pause
+    await reload();
+    if (mine === session && state) {
+      await loadHistory();
+      await renderActivityEscrows(mine);
+    }
+  } finally {
+    btn.disabled = false;
+    q('[data-h-refresh-icon]').classList.remove('spin');
+    q('[data-h-refresh-label]').textContent = 'Refresh';
+  }
+});
 
 // Invites waiting for people to join, and invites this wallet joined, waiting for the escrow.
 async function renderWaiting(mine) {

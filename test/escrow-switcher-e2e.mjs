@@ -177,6 +177,21 @@ try {
     const tick = () => { const el = document.querySelector('[data-h-escrows]'); if (el && !el.hidden && el.offsetParent !== null) seen = true; if (Date.now() - t0 < 5000) requestAnimationFrame(tick); else res(seen); }; tick(); }));
   await p.click(`[data-wallet-list] li[data-wallet-id="${ids.C}"]`);
   ok('switching to a wallet without it never shows the previous wallet\'s escrow', !(await watch));
+  // ---- Activity's Refresh: a new payment shows at once, not at the next 30-second refresh (this test's
+  // explorer stand-in has no history list, so the balance is what's checked)
+  await openReady(); await sleep(1500);
+  await p.click('[data-tab="receive"]');
+  const cAddr = (await p.textContent('[data-address]')).trim();
+  await p.click('[data-tab="history"]');
+  ok('Activity says when it last updated', await until(p, '[data-h-updated]', 'Updated', 10000));
+  ok('the balance doesn\'t include the payment yet', !(await p.textContent('[data-spendable]')).includes('3.21'), await p.textContent('[data-spendable]'));
+  w('sendtoaddress', cAddr, '3.21'); mine(1);
+  await sleep(2500);   // the explorer stand-in sees the block
+  const t0 = Date.now();
+  await p.click('[data-h-refresh]');
+  const shown = await until(p, '[data-spendable]', '3.21', 8000);
+  ok('Refresh shows a new payment straight away', shown && Date.now() - t0 < 8000, `${Date.now() - t0} ms`);
+  ok('the button is ready again afterwards', await p.waitForFunction(() => { const b = document.querySelector('[data-h-refresh]'); return !b.disabled && b.textContent.trim() === 'Refresh'; }, null, { timeout: 10000 }).then(() => true, () => false));
   ok('no page errors', errors.length === 0, errors.join(' | '));
 } catch (e) { ok('exception', false, String(e.stack || e).slice(0, 600)); }
 finally {

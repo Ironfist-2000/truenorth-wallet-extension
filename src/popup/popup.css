@@ -249,3 +249,11 @@ input[type="date"] { color-scheme: light dark; }
 /* permanent address: a long address wraps, and the picker never widens the page */
 [data-perm-current] { overflow-wrap: anywhere; word-break: break-all; }
 [data-perm-select] { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+
+/* Activity: refresh button and when it last updated */
+.h-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+.h-refresh { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 6px; }
+.h-refresh[disabled] { opacity: .7; cursor: default; text-decoration: none; }
+.spin { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
