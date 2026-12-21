@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:regtest": "node scripts/build.mjs --regtest",
-    "test": "node test/vectors-test.mjs && node test/keys-test.mjs && node test/coinselect-test.mjs",
+    "test": "node test/vectors-test.mjs && node test/keys-test.mjs && node test/coinselect-test.mjs && node test/bump-test.mjs",
     "test:e2e": "node test/e2e.mjs",
     "package": "node scripts/package.mjs",
     "verify-store": "node scripts/verify-store.mjs"
@@ -16,10 +16,10 @@
   "dependencies": {
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
-    "@paulmillr/qr": "0.3.0",
     "@scure/base": "2.4.0",
     "@scure/bip32": "2.4.0",
-    "@scure/bip39": "2.4.0"
+    "@scure/bip39": "2.4.0",
+    "qr": "0.7.2"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

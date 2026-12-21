@@ -112,7 +112,7 @@ try {
   await p.waitForSelector('[data-view="welcome"]:not([hidden])');
   await p.click('[data-view="welcome"] [data-to="restore"]');
   await p.fill('[data-restore-words]', WORDS.A); await p.click('[data-restore]');
-  await p.fill('[data-pw]', 'switch pw 1'); await p.fill('[data-pw2]', 'switch pw 1'); await p.click('[data-save]');
+  await p.fill('[data-pw]', 'switch pw 1 ok'); await p.fill('[data-pw2]', 'switch pw 1 ok'); await p.click('[data-save]');
   await openReady();
   const ids = {};
   ids.A = (await worker.evaluate(() => chrome.storage.local.get('wallets'))).wallets.active;
@@ -121,8 +121,8 @@ try {
     await p.click('[data-view="wallets"] [data-to="add"]');
     await p.click('[data-view="add"] [data-to="restore"]');
     await p.fill('[data-restore-words]', WORDS[n]); await p.click('[data-restore]');
-    if (await p.isVisible('[data-pw]')) await p.fill('[data-pw]', 'switch pw 1');
-    if (await p.isVisible('[data-pw2]')) await p.fill('[data-pw2]', 'switch pw 1');
+    if (await p.isVisible('[data-pw]')) await p.fill('[data-pw]', 'switch pw 1 ok');
+    if (await p.isVisible('[data-pw2]')) await p.fill('[data-pw2]', 'switch pw 1 ok');
     await p.click('[data-save]');
     await openReady(); await sleep(500);
     ids[n] = (await worker.evaluate(() => chrome.storage.local.get('wallets'))).wallets.active;

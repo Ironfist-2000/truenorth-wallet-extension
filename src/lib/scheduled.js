@@ -12,7 +12,7 @@
 //
 // The signed payment is public data (it's sent to the network as is), so it's kept unencrypted with the
 // other payment records. Sending it needs no key, so the background worker does it, even while locked.
-import { serverUrl } from './server.js';
+import { serverUrl, serverError, reasonOf } from './server.js';
 import { scheduled, updateScheduled, addOutgoing } from './records.js';
 
 export const LOCKTIME_THRESHOLD = 500_000_000;
@@ -27,11 +27,7 @@ export function isDue(rec, tip, nowSeconds = Date.now() / 1000) {
 async function api(path, options) {
   const res = await fetch(`${await serverUrl()}/api/v1/wallet/${path}`, { cache: 'no-store', ...options, signal: AbortSignal.timeout(20000) });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(body.reason || body.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
+  if (!res.ok) throw serverError(res.status, body);
   return body;
 }
 
@@ -47,7 +43,7 @@ export async function release(walletId, rec) {
     const r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: rec.hex }) });
     if (r.txid !== rec.txid) throw new Error('The node returned a different transaction id.');
   } catch (e) {
-    const m = String(e.message);
+    const m = reasonOf(e);
     if (/non-final/.test(m)) return 'early';
     if (/txn-already-known|txn-already-in-mempool|already in block chain/.test(m)) { /* sent already: record it below */ }
     // its coins are spent (in a block, or by a payment waiting in the mempool): it can't be sent any more

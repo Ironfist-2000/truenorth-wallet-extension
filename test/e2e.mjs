@@ -78,7 +78,7 @@ await p.waitForSelector('[data-view="password"]:not([hidden])');
 await reopen();
 ok('popup closed on the password: reopens there', await p.waitForSelector('[data-view="password"]:not([hidden])', { timeout: 10000 }).then(() => true, () => false));
 await p.fill('[data-pw]', 'short'); await p.fill('[data-pw2]', 'short'); await p.click('[data-save]');
-ok('short password refused', (await p.textContent('[data-pw-error]')).includes('8'));
+ok('short password refused', (await p.textContent('[data-pw-error]')).includes('12'));
 await p.fill('[data-pw]', 'e2e password 1'); await p.fill('[data-pw2]', 'e2e password 1'); await p.click('[data-save]');
 await p.waitForFunction(() => (document.querySelector('[data-address]')?.textContent || '').length > 0, null, { timeout: 60000 });
 const address = await p.textContent('[data-address]');

@@ -46,7 +46,7 @@ document.addEventListener('click', (e) => {
   if (!a) return;
   const href = a.href;
   const uri = /^truenorth:/i.test(href) ? href : WEB_WALLET.exec(href)?.[3];
-  if (!uri) return;
+  if (!uri || uri.length > 2000) return;   // the same limit as requests from the page
   e.preventDefault();
   ask(`link-${Date.now()}`, uri);
 }, true);

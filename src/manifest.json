@@ -13,5 +13,8 @@
   "permissions": ["storage", "alarms", "notifications", "scripting"],
   "host_permissions": ["__EXPLORER__/*"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src https: http://localhost:* http://127.0.0.1:*; img-src 'self' data: blob:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
   "minimum_chrome_version": "116"
 }

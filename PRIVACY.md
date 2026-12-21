@@ -24,7 +24,8 @@ analytics and no tracking. This page says what it keeps, what it sends, and to w
   too, but only to its recipient and not before its time, which is what it's for.
 - **Locked coins**: each lock's address, lock time and number (public details; no key).
 
-Removing a wallet, or uninstalling the extension, deletes what it kept. Your NORTH stays on the
+Removing a wallet, or uninstalling the extension, deletes what it kept (but not a backup file you saved, nor,
+before version 0.2.9, its entry in Chrome's download history: see below). Your NORTH stays on the
 blockchain; your recovery words or private key bring the wallet back.
 
 ## What is sent, and to whom
@@ -62,7 +63,9 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 ## Downloads, notifications and clipboard
 
 - **Save to a file** writes your recovery words or private key to a file you choose to save. Keep it
-  offline; anyone who gets the file can take your NORTH.
+  offline; anyone who gets the file can take your NORTH. Since version 0.2.9 the file's contents are not kept
+  in Chrome's download history. Before 0.2.9 they were: if you saved a file with an older version, remove its
+  entry from Chrome's downloads page (chrome://downloads), or clear the download history.
 - **Notifications** ("Received ... NORTH") are shown by your browser; nothing about them leaves your device.
 - **Copy** puts your public address on the clipboard, only when you click it.
 

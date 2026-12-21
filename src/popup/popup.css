@@ -257,3 +257,6 @@ input[type="date"] { color-scheme: light dark; }
 .spin { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* the icon sprite: no inline style (the pages' CSP allows only this stylesheet) */
+.sprite { position: absolute; }

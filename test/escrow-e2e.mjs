@@ -110,7 +110,7 @@ async function person(name, words) {
   await p.click('[data-view="welcome"] [data-to="restore"]');
   await p.fill('[data-restore-words]', words);
   await p.click('[data-restore]');
-  await p.fill('[data-pw]', `escrow ${name} 1`); await p.fill('[data-pw2]', `escrow ${name} 1`); await p.click('[data-save]');
+  await p.fill('[data-pw]', `escrow ${name} pw 1`); await p.fill('[data-pw2]', `escrow ${name} pw 1`); await p.click('[data-save]');
   await p.waitForFunction(() => (document.querySelector('[data-address]')?.textContent || '').length > 0, null, { timeout: 60000 });
   const me = { name, ctx, worker, p, profile, address: await p.textContent('[data-address]') };
   me.openEscrow = async () => {
