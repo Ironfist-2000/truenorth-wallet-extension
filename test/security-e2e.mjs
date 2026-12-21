@@ -27,9 +27,9 @@ const PW = 'security test pw';
 
 // ---- the node
 const datadir = mkdtempSync(path.join(tmpdir(), 'tnw-sec-node-'));
-const RPCPORT = 28473;
+const RPCPORT = 28493;
 const EXPLORER_PORT = 3497;   // not the regtest build's default 3399, which a long-running local explorer may hold
-const node = spawn(TRUENORTHD, ['-regtest', `-datadir=${datadir}`, `-rpcport=${RPCPORT}`, '-port=28474', '-listen=0', '-txindex=1', '-fallbackfee=0.0001', '-printtoconsole=0'], { stdio: 'ignore' });
+const node = spawn(TRUENORTHD, ['-regtest', `-datadir=${datadir}`, `-rpcport=${RPCPORT}`, '-port=28494', '-listen=0', '-txindex=1', '-fallbackfee=0.0001', '-printtoconsole=0'], { stdio: 'ignore' });
 const cli = (...a) => execFileSync(CLI, ['-regtest', `-datadir=${datadir}`, `-rpcport=${RPCPORT}`, ...a]).toString().trim();
 const cliJson = (...a) => JSON.parse(cli(...a));
 for (let i = 0; ; i++) { try { cli('getblockcount'); break; } catch { if (i > 60) throw new Error('node did not start'); await sleep(500); } }
