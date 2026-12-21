@@ -117,7 +117,7 @@ try {
   await p.click('[data-view="welcome"] [data-to="restore"]');
   await p.fill('[data-restore-words]', 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
   await p.click('[data-restore]');
-  await p.fill('[data-pw]', 'keep test 1'); await p.fill('[data-pw2]', 'keep test 1'); await p.click('[data-save]');
+  await p.fill('[data-pw]', 'keep test 1 pw'); await p.fill('[data-pw2]', 'keep test 1 pw'); await p.click('[data-save]');
   await p.waitForFunction(() => (document.querySelector('[data-address]')?.textContent || '').length > 0, null, { timeout: 60000 });
   const addr0 = await p.textContent('[data-address]');
   mine(1, addr0);

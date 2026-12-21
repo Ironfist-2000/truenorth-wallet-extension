@@ -1,11 +1,11 @@
 // The toolbar popup: create, restore or import wallets (any number, each with a name, all under one
 // password), unlock them, switch between them, receive, send and see transactions.
-import encodeQR from '@paulmillr/qr';
+import encodeQR from 'qr';
 import { newWords, normalizeWords, wordsAreValid } from '../lib/northkeys.js';
 import { formatNorth, parseNorth } from '../lib/northtx.js';
 import * as W from '../lib/wallet.js';
 import { masterKeyFromCore } from '../lib/coreimport.js';
-import { startSession, sessionSecrets, addToSession, removeFromSession, touchSession, lockNow } from '../session.js';
+import { startSession, sessionSecrets, addToSession, removeFromSession, touchSession, lockNow, onLock } from '../session.js';
 import { NAME, REGTEST, NET, AUTO_LOCK_MINUTES } from '../config.js';
 import { DEFAULT_SERVER, serverUrl, serverOrigin } from '../lib/server.js';
 import { SITE_ORIGINS } from '../lib/sitepay.js';
@@ -141,11 +141,18 @@ for (const b of document.querySelectorAll('[data-to="core"]')) {
   });
 }
 
-// Saves text as a file (Downloads, or wherever the browser asks). A data: URL rather than a blob,
-// so the download doesn't depend on the popup staying open through a Save As dialog.
+// Saves text as a file (Downloads, or wherever the browser asks), from a blob: URL, revoked at once.
+// Never a data: URL: Chrome keeps every download's URL in its history (chrome://downloads, the profile's
+// History file), and a data: URL is the file itself -- recovery words or a private key, kept in plain text
+// after the file is deleted. A blob: URL is an opaque id. Chrome takes the data when the link is clicked,
+// so revoking it straight away, or the popup closing, doesn't stop the download.
 function saveFile(filename, lines) {
-  const text = [...lines, ''].join('\r\n');
-  Object.assign(document.createElement('a'), { href: `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`, download: filename }).click();
+  const url = URL.createObjectURL(new Blob([[...lines, ''].join('\r\n')], { type: 'text/plain' }));
+  try {
+    Object.assign(document.createElement('a'), { href: url, download: filename }).click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 // The recovery-words file: numbered lines, which "Restore a wallet" also reads back.
@@ -240,7 +247,7 @@ async function choosePassword() {
   q('[data-pw-note]').textContent = adding
     ? 'Enter the password you unlock your wallets with; this one will use it too.'
     : 'It unlocks your wallets on this device. It can\'t recover a wallet: only its backup can.';
-  q('[data-pw-label]').textContent = adding ? 'Password' : 'Password (at least 8 characters)';
+  q('[data-pw-label]').textContent = adding ? 'Password' : `Password (at least ${W.MIN_PASSWORD} characters)`;
   q('[data-pw2-row]').hidden = adding;
   q('[data-save]').textContent = adding ? 'Add wallet' : 'Create wallet';
   q('[data-wallet-name]').value = '';
@@ -255,7 +262,8 @@ async function choosePassword() {
 q('[data-save]').addEventListener('click', async () => {
   const pw = q('[data-pw]').value, pw2 = q('[data-pw2]').value;
   if (mode !== 'add') {
-    if (pw.length < 8) return error('[data-pw-error]', 'Use at least 8 characters.');
+    const problem = W.passwordProblem(pw);
+    if (problem) return error('[data-pw-error]', problem);
     if (pw !== pw2) return error('[data-pw-error]', "The passwords don't match.");
   }
   const btn = q('[data-save]');
@@ -357,6 +365,7 @@ async function open(id) {
   const { list } = await W.listWallets();
   q('[data-name]').textContent = list.find((w) => w.id === id)?.name || 'Wallet';
   showReminder(list.find((w) => w.id === id));
+  showHistoryNotice();
   show('open');
   tab('history');   // Activity first, like the home screen of most wallets
   await reload();
@@ -379,6 +388,20 @@ async function markBackedUp() {
 }
 
 q('[data-reminder-have]').addEventListener('click', markBackedUp);
+
+// Once, after updating from a version whose "Save to a file" left the file in Chrome's download history
+// (background.js sets the flag): how to remove it. The extension can't, without the downloads permission.
+async function showHistoryNotice() {
+  const { notices } = await chrome.storage.local.get('notices');
+  q('[data-history-notice]').hidden = !notices?.downloadHistory;
+}
+async function dismissHistoryNotice() {
+  const { notices = {} } = await chrome.storage.local.get('notices');
+  await chrome.storage.local.set({ notices: { ...notices, downloadHistory: false } });
+  q('[data-history-notice]').hidden = true;
+}
+q('[data-history-notice-done]').addEventListener('click', dismissHistoryNotice);
+q('[data-history-notice-open]').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
 q('[data-reminder-now]').addEventListener('click', () => show('settings'));
 
 // ---------------------------------------------------------------- the wallet list
@@ -1080,6 +1103,7 @@ async function recheckShownScheduled() {
 
 async function prepareBumpView() {
   q('[data-bump]').disabled = true;
+  q('[data-bump-amount]').hidden = q('[data-bump-amount-row]').hidden = true;
   if (shown.split) {
     q('[data-bump-fee]').textContent = q('[data-bump-rate]').textContent = '–';
     return error('[data-bump-error]', 'The scheduled payment spends exactly this transaction, so it can\'t be replaced. It confirms like any other.');
@@ -1097,11 +1121,17 @@ async function prepareBumpView() {
     bumpPlan = W.prepareBump(shown, wallet, bumpRate);
   } catch (e) {
     q('[data-bump-fee]').textContent = q('[data-bump-rate]').textContent = '–';
-    return error('[data-bump-error]', e.message === 'funds' ? 'The change in this payment is too small to pay a higher fee.' : e.message === 'keys' ? 'Refreshing the wallet first: try again in a moment.' : String(e.message || e));
+    return error('[data-bump-error]', e.message === 'funds' ? 'The change in this payment is too small to pay a higher fee.'
+      : e.message === 'no-change' ? 'This payment has no change to take a higher fee from, and taking it from the amount would pay the recipient less than they asked for. It will confirm once the network is less busy.'
+      : e.message === 'keys' ? 'Refreshing the wallet first: try again in a moment.' : String(e.message || e));
   }
   q('[data-bump-fee]').textContent = `${fmt(bumpPlan.fee)} NORTH (was ${fmt(BigInt(shown.fee))})`;
   q('[data-bump-warn]').hidden = !W.isLargeFee(bumpPlan.fee, BigInt(shown.amount));
   q('[data-bump-rate]').textContent = `${bumpRate} per vbyte (was ${shown.rate})`;
+  // a Max payment pays the higher fee from the amount sent: say what the recipient gets now
+  const gets = bumpPlan.tx.outputs[0].amount;
+  q('[data-bump-amount]').textContent = `${fmt(gets)} NORTH (was ${fmt(BigInt(shown.amount))})`;
+  q('[data-bump-amount]').hidden = q('[data-bump-amount-row]').hidden = gets === BigInt(shown.amount);
   q('[data-bump]').disabled = false;
 }
 
@@ -1204,7 +1234,8 @@ async function unlockNow(l, btn) {
     const r = await W.unlock(wallet.id, wallet, state, l, rates.normal);
     q('[data-find-result]').hidden = true;
     error('[data-locks-error]');
-    btn.textContent = `Moved ${fmt(r.amount)} NORTH`;
+    // one coin per move (wallet.js unlock): a lock holding several takes one click each
+    btn.textContent = r.left ? `Moved ${fmt(r.amount)} NORTH; ${r.left} more to move` : `Moved ${fmt(r.amount)} NORTH`;
     reload();
     setTimeout(renderLocks, 3000);
   } catch (e) {
@@ -1473,7 +1504,8 @@ q('[data-cp-form]').addEventListener('submit', async (e) => {
   e.preventDefault();
   q('[data-cp-done]').hidden = true;
   const old = q('[data-cp-old]').value, next = q('[data-cp-new]').value, again = q('[data-cp-new2]').value;
-  if (next.length < 8) return error('[data-cp-error]', 'Use at least 8 characters.');
+  const problem = W.passwordProblem(next);
+  if (problem) return error('[data-cp-error]', problem);
   if (next !== again) return error('[data-cp-error]', "The new passwords don't match.");
   const btn = q('[data-cp-form] button');
   btn.disabled = true;
@@ -1588,6 +1620,11 @@ q('[data-forget]').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- start
+
+// The wallets locked -- the auto-lock alarm, or Lock in another of the extension's pages -- while this page
+// is open (the wallet in a tab stays open for hours): start the page over, which drops every key, recovery
+// word and payment it holds in memory and shows the locked screen.
+onLock(() => location.reload());
 
 async function start() {
   document.title = NAME;

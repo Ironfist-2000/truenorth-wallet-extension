@@ -62,7 +62,7 @@ const words = await popup.$$eval('[data-create-words] li', (l) => l.map((x) => x
 await popup.click('[data-create-written]');
 for (const i of await popup.$$('[data-check-inputs] input')) await i.fill(words[Number(await i.getAttribute('data-index'))]);
 await popup.click('[data-check]');
-await popup.fill('[data-pw]', 'pay e2e pw'); await popup.fill('[data-pw2]', 'pay e2e pw'); await popup.click('[data-save]');
+await popup.fill('[data-pw]', 'pay e2e password'); await popup.fill('[data-pw2]', 'pay e2e password'); await popup.click('[data-save]');
 await until(popup, '[data-address]', '', 60000);
 cli('sendtoaddress', await popup.textContent('[data-address]'), '5'); mine();
 for (let i = 0; i < 40; i++) {
@@ -195,7 +195,7 @@ ap = await approval('#js');
 ok('locked: asks for the password', await until(ap, '[data-step="unlock"]'));
 await ap.fill('[data-pw]', 'nope'); await ap.click('[data-unlock]');
 ok('locked: wrong password refused', await until(ap, '[data-pw-error]'));
-await ap.fill('[data-pw]', 'pay e2e pw'); await ap.click('[data-unlock]');
+await ap.fill('[data-pw]', 'pay e2e password'); await ap.click('[data-unlock]');
 await ap.waitForFunction(() => !document.querySelector('[data-pay]').disabled, null, { timeout: 60000 }).catch(() => {});
 await ap.click('[data-pay]');
 r = await resultOf();
@@ -211,7 +211,7 @@ ok('locked: paid after unlocking', /^[0-9a-f]{64}$/.test(r.result || ''), `${JSO
 // ---- turned off again: scripts gone, pages see nothing
 await popup.goto(`${extUrl}/popup.html`);
 await popup.waitForSelector('[data-view="open"]:not([hidden]), [data-view="locked"]:not([hidden])', { timeout: 30000 });
-if (await popup.isVisible('[data-view="locked"]')) { await popup.fill('[data-unlock-pw]', 'pay e2e pw'); await popup.click('[data-unlock]'); await popup.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 }); }
+if (await popup.isVisible('[data-view="locked"]')) { await popup.fill('[data-unlock-pw]', 'pay e2e password'); await popup.click('[data-unlock]'); await popup.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 }); }
 await popup.click('[data-to="settings"]');
 await popup.waitForSelector('[data-view="settings"]:not([hidden])');
 ok('Settings: the switch shows on', await popup.isChecked('[data-sitepay]'));

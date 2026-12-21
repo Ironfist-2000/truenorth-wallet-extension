@@ -219,3 +219,6 @@ input[type="date"] { color-scheme: light dark; }
 /* permanent address: a long address wraps, and the picker never widens the page */
 [data-perm-current] { overflow-wrap: anywhere; word-break: break-all; }
 [data-perm-select] { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+
+/* the icon sprite: no inline style (the pages' CSP allows only this stylesheet) */
+.sprite { position: absolute; }

@@ -20,10 +20,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === WATCH_ALARM) { dropStaleDraft(); checkIncoming(); sendDue(); }
 });
 
-// Make sure storage.session stays private to the extension's own pages, whatever Chrome's default,
-// and that the payment watch is scheduled.
-function setUp() {
+// Make sure storage stays private to the extension's own pages: session (the unlocked secrets), whatever
+// Chrome's default, and local too (the encrypted wallets), which content scripts could otherwise read -- the
+// content script on websites never needs it. And that the payment watch is scheduled.
+function restrictStorage() {
   chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
+}
+restrictStorage();   // each time the worker starts, as well as at install and browser start
+
+function setUp() {
+  restrictStorage();
   chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 2 });
   syncSiteScripts();
 }
@@ -51,11 +58,29 @@ async function syncSiteScripts() {
 chrome.permissions.onAdded.addListener(syncSiteScripts);
 chrome.permissions.onRemoved.addListener(syncSiteScripts);
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-  if (msg?.type !== 'site-payments' || sender.id !== chrome.runtime.id) return;
+  if (msg?.type !== 'site-payments' || sender.id !== chrome.runtime.id || sender.tab && !fromExtensionPage(sender)) return;
   syncSiteScripts().then(() => respond(true), () => respond(false));
   return true;   // answers once the scripts are (un)registered
 });
 chrome.runtime.onInstalled.addListener(setUp);
+
+// Updating from before 0.2.9, whose "Save to a file" left the saved words or key in Chrome's download
+// history: the popup says once how to clear it (popup.js showHistoryNotice), if there are wallets.
+const HISTORY_FIXED_IN = [0, 2, 9];
+chrome.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
+  if (reason !== 'update' || !previousVersion) return;
+  const v = previousVersion.split('.').map(Number);
+  const i = HISTORY_FIXED_IN.findIndex((n, k) => (v[k] || 0) !== n);
+  const older = i >= 0 && (v[i] || 0) < HISTORY_FIXED_IN[i];
+  const { wallets, notices = {} } = await chrome.storage.local.get(['wallets', 'notices']);
+  if (older && wallets?.list?.length && notices.downloadHistory === undefined) await chrome.storage.local.set({ notices: { ...notices, downloadHistory: true } });
+});
+
+// Messages only the extension's own pages send (not the content script on websites, which runs with the
+// extension's id too): the toolbar popup has no tab; a page opened in a tab has the extension's address.
+function fromExtensionPage(sender) {
+  return (sender.url || '').startsWith(`chrome-extension://${chrome.runtime.id}/`);
+}
 chrome.runtime.onStartup.addListener(setUp);
 
 // ---------------------------------------------------------------- incoming payments
@@ -132,7 +157,7 @@ function sendDue() {
 
 // The popup asks for a check right after it records new watched addresses.
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-  if (sender.id !== chrome.runtime.id) return;
+  if (sender.id !== chrome.runtime.id || sender.tab && !fromExtensionPage(sender)) return;
   if (msg?.type === 'check-incoming') checkIncoming();
   // the popup, when it opens: send what's due now rather than at the next alarm
   if (msg?.type === 'send-due') { sendDue().then(() => respond(true), () => respond(false)); return true; }
@@ -140,11 +165,13 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 
 // ---------------------------------------------------------------- payment requests from pages
 
-const reply = (req, answer) => chrome.tabs.sendMessage(req.tabId, { type: 'payment-answer', id: req.id, ...answer }, { frameId: req.frameId }).catch(() => {});
+// to the document that asked (not whatever the frame shows now), when Chrome says which one it was
+const reply = (req, answer) => chrome.tabs.sendMessage(req.tabId, { type: 'payment-answer', id: req.id, ...answer }, req.documentId ? { documentId: req.documentId } : { frameId: req.frameId }).catch(() => {});
 const REJECTED = { code: 4001, message: 'The user declined the payment.' };
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type !== 'payment-request' || !sender.tab || sender.id !== chrome.runtime.id) return;
+  if (typeof msg.uri !== 'string' || msg.uri.length > 2000) return;
   openRequest(msg, sender);
 });
 
@@ -153,7 +180,7 @@ async function openRequest(msg, sender) {
     id: String(msg.id), uri: String(msg.uri),
     // the requesting site as Chrome reports it: the page can't change this
     origin: sender.origin || new URL(sender.url).origin,
-    tabId: sender.tab.id, frameId: sender.frameId ?? 0,
+    tabId: sender.tab.id, frameId: sender.frameId ?? 0, documentId: sender.documentId || null,
   };
   // a request from a frame inside another page: whose page (Chrome's tab address if it gives it, else
   // the frame's own view of its ancestors, from bridge.js)
@@ -163,16 +190,22 @@ async function openRequest(msg, sender) {
     if (!top && typeof msg.top === 'string' && /^https?:\/\/[^/\s]+$/.test(msg.top)) top = msg.top;
     req.topOrigin = top || 'unknown';
   }
-  const all = await chrome.storage.session.get(null);
-  if (Object.entries(all).some(([k, v]) => k.startsWith('req:') && v.tabId === req.tabId)) {
-    reply(req, { error: { code: 4100, message: 'Another payment request from this tab is still open.' } });
-    return;
+  // one open request per tab: claimed here before any await, so two quick requests can't both pass the check
+  if (opening.has(req.tabId)) return reply(req, BUSY);
+  opening.add(req.tabId);
+  try {
+    const all = await chrome.storage.session.get(null);
+    if (Object.entries(all).some(([k, v]) => k.startsWith('req:') && v.tabId === req.tabId)) return reply(req, BUSY);
+    const key = crypto.randomUUID();
+    await chrome.storage.session.set({ [`req:${key}`]: req });
+    const win = await chrome.windows.create({ url: `approve.html#${key}`, type: 'popup', width: 380, height: 640, focused: true });
+    await chrome.storage.session.set({ [`req:${key}`]: { ...req, windowId: win.id } });
+  } finally {
+    opening.delete(req.tabId);
   }
-  const key = crypto.randomUUID();
-  await chrome.storage.session.set({ [`req:${key}`]: req });
-  const win = await chrome.windows.create({ url: `approve.html#${key}`, type: 'popup', width: 380, height: 640, focused: true });
-  await chrome.storage.session.set({ [`req:${key}`]: { ...req, windowId: win.id } });
 }
+const opening = new Set();
+const BUSY = { error: { code: 4100, message: 'Another payment request from this tab is still open.' } };
 
 // The approval window closed: if it didn't answer, the user declined.
 chrome.windows.onRemoved.addListener(async (windowId) => {

@@ -4,7 +4,7 @@
 import { formatNorth, parseNorth } from '../lib/northtx.js';
 import { parsePaymentUri } from '../lib/payuri.js';
 import * as W from '../lib/wallet.js';
-import { startSession, sessionSecrets, touchSession } from '../session.js';
+import { startSession, sessionSecrets, touchSession, onLock } from '../session.js';
 import { NAME, REGTEST, NET } from '../config.js';
 import { serverUrl } from '../lib/server.js';
 
@@ -26,7 +26,8 @@ function error(sel, text) { const el = q(sel); el.textContent = text || ''; el.h
 async function finish(answer, delay = 0) {
   if (!req) return window.close();
   await chrome.storage.session.remove(key);   // answered: closing the window no longer counts as a refusal
-  await chrome.tabs.sendMessage(req.tabId, { type: 'payment-answer', id: req.id, ...answer }, { frameId: req.frameId }).catch(() => {});
+  // to the document that asked: if the frame has since moved to another page, the answer is dropped
+  await chrome.tabs.sendMessage(req.tabId, { type: 'payment-answer', id: req.id, ...answer }, req.documentId ? { documentId: req.documentId } : { frameId: req.frameId }).catch(() => {});
   req = null;
   setTimeout(() => window.close(), delay);
 }
@@ -58,9 +59,12 @@ async function start() {
     q('[data-reject]').textContent = 'Close';
     return;
   }
-  // label and message come from the site: text only
-  const who = request.label || site.host;
+  // the requester is always the site as Chrome reports it; label and message come from the site: text
+  // only, and quoted, so a label like "Amazon" can't pass for who is asking
+  const who = site.host;
   q('[data-asks]').textContent = request.amount !== null ? `${who} asks for ${fmt(request.amount)} NORTH` : `${who} asks for a payment (you choose the amount)`;
+  q('[data-label]').textContent = request.label ? `Label: “${request.label}”` : '';
+  q('[data-label]').hidden = !request.label;
   q('[data-message]').textContent = request.message || '';
   q('[data-message]').hidden = !request.message;
   q('[data-address]').textContent = request.address;
@@ -206,6 +210,7 @@ q('[data-pay]').addEventListener('click', async () => {
   const btn = q('[data-pay]');
   btn.disabled = true;
   q('[data-reject]').disabled = true;
+  q('[data-from]').disabled = true;   // the payment is recorded under the wallet chosen now
   error('[data-pay-error]');
   try {
     const txid = await W.send(plan);
@@ -222,6 +227,7 @@ q('[data-pay]').addEventListener('click', async () => {
   } catch (e) {
     error('[data-pay-error]', String(e.message || e));
     q('[data-reject]').disabled = false;
+    q('[data-from]').disabled = false;
     if (/spent a moment ago/.test(String(e.message))) {
       plan = null;   // recheck() refreshes the coins and prepares the payment again
       setTimeout(recheck, 5000);
@@ -230,5 +236,9 @@ q('[data-pay]').addEventListener('click', async () => {
     }
   }
 });
+
+// The wallets locked (auto-lock, or Lock in the wallet) while this window is open: forget the keys and
+// start over, which asks for the password again. The request itself stays open.
+onLock(() => { wallet = state = plan = null; location.reload(); });
 
 start();

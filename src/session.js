@@ -42,3 +42,17 @@ export async function lockNow() {
   await chrome.storage.session.remove([KEY, 'draft']);   // and any wallet being added (popup.js)
   await chrome.alarms.clear(LOCK_ALARM);
 }
+
+// Throws Error('locked') unless the wallets are unlocked: checked again right before anything is signed,
+// so a page left open past the auto-lock can't sign with keys it still holds in memory.
+export async function assertUnlocked() {
+  if (!(await sessionSecrets())) throw new Error('locked');
+}
+
+// Calls fn() when the wallets lock (the auto-lock alarm, or Lock in any of the extension's pages). Open
+// pages -- the wallet in a tab, an approval window -- use it to drop the keys they hold in memory.
+export function onLock(fn) {
+  chrome.storage.session.onChanged.addListener((changes) => {
+    if (KEY in changes && changes[KEY].oldValue && !changes[KEY].newValue) fn();
+  });
+}

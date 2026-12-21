@@ -1,8 +1,9 @@
 # TrueNorth Wallet (Chrome extension)
 
 > **Independent and community-built.** TrueNorth Wallet is not made by the TrueNorth Core developers. It is open
-> source (MIT). Its developers have reviewed it for security (see *Security notes*), but it has **not yet been
-> independently audited**.
+> source (MIT). Its developers have reviewed it for security (see *Security notes*), and Severka (Polarka)
+> reviewed 0.2.8 independently in December 2026; the issues found are fixed in 0.2.9. It has not had a paid
+> professional audit.
 
 ## Is this the real extension?
 
@@ -96,7 +97,7 @@ Status: in development, not yet published.
 
 ## Build
 
-    npm install
+    npm ci                   # exact versions from package-lock.json
     npm run build            # dist/ -- load it from chrome://extensions with "Load unpacked"
     npm run build:regtest    # dist-regtest/, for the end-to-end test
 
@@ -110,6 +111,7 @@ Status: in development, not yet published.
     node test/scheduled-e2e.mjs <truenorthd> <truenorth-cli>
     node test/locks-e2e.mjs <truenorthd> <truenorth-cli>
     node test/permanent-e2e.mjs <truenorthd> <truenorth-cli>
+    node test/security-e2e.mjs <truenorthd> <truenorth-cli>   # the fixes from the 0.2.8 review
     node test/keys-test.mjs
 
 Drives the real extension in Chromium against a regtest node (wallet `core`) and an explorer on 127.0.0.1:3399:
@@ -126,11 +128,25 @@ Core descriptor, and finding a lock from its date.
 ## Security notes
 
 - Each wallet's words or Core key is stored only encrypted (PBKDF2-SHA-256 600,000 rounds, AES-GCM, its own salt),
-  all under one password, in `chrome.storage.local`. A single-wallet install from before is migrated as "Wallet 1".
+  all under one password (at least 12 characters for a new one), in `chrome.storage.local`, which only the
+  extension's own pages can read (not its content script on websites). A single-wallet install from before is
+  migrated as "Wallet 1".
 - While unlocked, the words are held in `chrome.storage.session` (memory only, cleared when the browser closes,
-  readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use).
-- Everything is bundled; the extension loads no remote code. Permissions: `storage`, `alarms`, `notifications`, and the
-  explorer's host; a server chosen in Settings is asked for as an optional host permission when chosen.
+  readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use). Locking, or the
+  auto-lock, also clears every open page of the extension: the wallet in a tab and any approval window.
+- "Save to a file" downloads from a `blob:` link, revoked at once, so the file's contents are not kept in Chrome's
+  download history. (Before 0.2.9 it used a `data:` link, which left them there; 0.2.9 says once how to clear it.)
+- Everything is bundled; the extension loads no remote code, and its pages have a strict content security
+  policy. Permissions: `storage`, `alarms`, `notifications`, `scripting` (only for website payments), and the
+  explorer's host. Optional, asked for only when used: a server chosen in Settings, and access to websites
+  (`https://*/*`) while website payments are on. With website payments on, a site can tell that the extension is
+  installed (it sees `window.truenorth`).
+- What the explorer (tnexplore.com, run by this extension's developer, or a server you choose) can and can't do.
+  It sees your addresses and your IP address, and can link them; it could show a wrong balance or history, claim a
+  payment was sent when it wasn't, or hold one back. It can't take your NORTH or change a payment: the recipient
+  and change are decided in the extension, and each signature covers every coin's amount, so a wrong amount from
+  the server makes the payment invalid; fee rates are capped; its messages are never shown as the wallet's own
+  words. To trust no one else, run the explorer yourself and choose it in Settings -> Server.
 - Each receive is to a fresh address, and change goes to a new change address. Optionally (Settings -> "Empty each
   address I spend from"), coins are spent a whole address at a time: the first spend from a P2QRH address reveals
   its public key, so nothing is left behind on it, for a slightly bigger fee.
@@ -141,6 +157,9 @@ Core descriptor, and finding a lock from its date.
 - Core import: `listdescriptors true` prints the master private key; the screen says so, suggests
   `-stdinwalletpassphrase` (so the passphrase stays out of shell history), and clears the pasted text and the
   clipboard once read.
+- Builds are reproducible: esbuild (0.28.2) and every library are pinned in `package-lock.json`, and the output
+  doesn't depend on the Node version: releases are built with Node 22, and an outside reviewer matched the store
+  copy of 0.2.8 byte for byte with Node 25.8.1.
 - The developer account that publishes to the Chrome Web Store uses two-factor authentication; Chrome updates
   every user automatically, so that account is the most valuable thing to protect.
 
@@ -171,7 +190,7 @@ why each permission is needed.
 
 ## License
 
-MIT (see `LICENSE`). Bundled: noble/scure libraries (MIT), @paulmillr/qr (MIT or Apache-2.0), IBM Plex Mono (SIL
+MIT (see `LICENSE`). Bundled: noble/scure libraries (MIT), qr (MIT or Apache-2.0), IBM Plex Mono (SIL
 Open Font License, `src/fonts/`).
 
 ## Credits

@@ -9,10 +9,11 @@ import { bech32, bech32m } from '@scure/base';
 import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
 import { NET } from '../config.js';
-import { serverUrl } from './server.js';
+import { serverUrl, serverError, reasonOf } from './server.js';
 import { outgoing, saveOutgoing, scheduled, saveScheduled, updateScheduled, forgetWallet, locks, saveLocks } from './records.js';
 import { lockKey, lockScript, lockAddress, lockDescriptor, spendLock } from './lock.js';
 import { release, isTimeLock, LOCKTIME_THRESHOLD } from './scheduled.js';
+import { assertUnlocked } from '../session.js';
 
 export { outgoing, scheduled, locks };
 
@@ -26,7 +27,8 @@ export const COINBASE_MATURITY = 100;
 // Any number of wallets, each with a name the user chooses. Each wallet's secret -- its 12 words,
 // or a Core wallet's master private key (kind 'core') -- is encrypted on its own (PBKDF2-SHA-256,
 // 600,000 rounds, then AES-GCM, with its own salt), all under the one password the user unlocks
-// the extension with. There is no unencrypted copy on disk. Stored as
+// the extension with. The extension keeps no unencrypted copy on disk (a backup file the user saves is
+// theirs: see saveFile in popup.js, which keeps it out of Chrome's download history). Stored as
 //   wallets: { v: 2, active: <id>, list: [{ id, name, kind, net, address, vault: { iterations, salt, iv, data } }] }
 // where `address` is the wallet's first receive address (public; shown in the wallet list).
 // Version 1 kept a single wallet under `vault`; it becomes "Wallet 1".
@@ -192,6 +194,17 @@ export async function setWatched(id, addresses) {
 // ---------------------------------------------------------------- settings, address book
 
 const SETTINGS = 'settings';
+// What's wrong with a new password, or null. The vault is encrypted with a key from the password, so a
+// copy of it (a stolen browser profile) can be attacked offline at the attacker's own pace: the password
+// has to hold up to that. Checked only when a password is set or changed; existing passwords still unlock.
+export const MIN_PASSWORD = 12;
+const COMMON = /^(.)\1*$|^(?:password|passw0rd|qwerty|azerty|abc|123|letmein|iloveyou|truenorth|north|wallet|bitcoin|admin|welcome)+[\d\W_]*$/i;
+export function passwordProblem(pw) {
+  if (pw.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A few unrelated words work well.`;
+  if (new Set(pw).size < 5 || COMMON.test(pw) || /^\d+$/.test(pw)) return 'That password is too easy to guess. A few unrelated words work well.';
+  return null;
+}
+
 export const DEFAULT_SETTINGS = { autoLockMinutes: 15, notify: true, wholeAddresses: false, sitePayments: false };
 
 export async function getSettings() {
@@ -245,11 +258,7 @@ async function api(path, options) {
     throw new Error('The explorer is not responding. Try again shortly.');
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(body.reason || body.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
+  if (!res.ok) throw serverError(res.status, body);
   return body;
 }
 
@@ -463,6 +472,7 @@ export async function recordOutgoing(walletId, plan, id, to, rate) {
     version: plan.tx.version, locktime: plan.tx.locktime,
     inputs: plan.tx.inputs.map((inp, k) => ({ txid: inp.txid, vout: inp.vout, amount: String(plan.prevouts[k].amount), script: bytesToHex(plan.prevouts[k].script), address: plan.keys[k].address })),
     outputs: plan.tx.outputs.map((o) => ({ amount: String(o.amount), script: bytesToHex(o.script) })),
+    ...(plan.max ? { max: true } : {}),   // sent with Max: speeding it up may take the fee from the amount
   };
   await saveOutgoing(walletId, [rec, ...(await outgoing(walletId)).filter((r) => r.txid !== id)]);
   return rec;
@@ -481,9 +491,10 @@ export async function updateOutgoing(walletId, id, patch) {
 
 /**
  * A replacement for a pending payment at a higher fee rate (replace-by-fee): the same coins, the
- * same payment, the extra fee taken from the change -- or, for a "Max" payment with no change, from
- * the amount sent. Throws Error('funds') if the change can't cover it, Error('keys') if the wallet
- * can't find a key (refresh first).
+ * same payment, the extra fee taken from the change -- or, only for a payment sent with Max, from
+ * the amount sent. Throws Error('funds') if the change can't cover it, Error('no-change') for any
+ * other payment without change (one whose change would have been dust: the amount must stay what the
+ * recipient asked for), Error('keys') if the wallet can't find a key (refresh first).
  */
 export function prepareBump(rec, wallet, rate) {
   rate = BigInt(rate);
@@ -502,6 +513,7 @@ export function prepareBump(rec, wallet, rate) {
     else if (total - pay.amount >= rate * BigInt(vsize(n, [pay.script]))) { outputs = [pay]; fee = total - pay.amount; }
     else throw new Error('funds');
   } else {
+    if (!rec.max) throw new Error('no-change');
     fee = rate * BigInt(vsize(n, [pay.script]));
     if (total - fee < DUST_LIMIT) throw new Error('funds');
     outputs = [{ amount: total - fee, script: pay.script }];
@@ -509,7 +521,7 @@ export function prepareBump(rec, wallet, rate) {
   // a replacement must pay more in total, by at least the relay rate (1/vbyte) for its own size
   if (fee < BigInt(rec.fee) + BigInt(vsize(n, outputs.map((o) => o.script)))) throw new Error('too-small');
   const tx = { version: rec.version, locktime: rec.locktime, inputs: rec.inputs.map((i) => ({ txid: i.txid, vout: i.vout, sequence: 0xfffffffd })), outputs };
-  return { tx, prevouts, keys, fee, change: outputs[1]?.amount ?? 0n };
+  return { tx, prevouts, keys, fee, change: outputs[1]?.amount ?? 0n, max: Boolean(rec.max) };
 }
 
 // An unsigned payment, ready to review. amount is miettes, or 'max' for everything spendable.
@@ -525,6 +537,7 @@ export function preparePayment(state, toAddress, amount, rate, locktime = 0, { c
     const fee = rate * BigInt(vsize(state.coins.length, [toScript]));
     amount = total - fee;
     if (amount < DUST_LIMIT) throw new Error('funds');
+    return { ...buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses, locktime }), max: true };
   }
   return buildPayment({ utxos: state.coins, toScript, amount, changeScript: scriptFromAddress(state.change.address, NET), feeRate: rate, wholeAddresses: state.wholeAddresses, locktime });
 }
@@ -575,12 +588,13 @@ export function addressOf(script) {
 
 // Signs the reviewed payment and sends it; returns its transaction id.
 export async function send(plan) {
+  await assertUnlocked();
   signTransaction(plan.tx, plan.prevouts, plan.keys);
   let r;
   try {
     r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(plan.tx)) }) });
   } catch (e) {
-    if (/missing-inputs|bad-txns-inputs-missingorspent|txn-already-known|txn-already-in-mempool/.test(e.message)) {
+    if (/missing-inputs|bad-txns-inputs-missingorspent|txn-already-known|txn-already-in-mempool/.test(reasonOf(e))) {
       throw new Error('Some of these coins were spent a moment ago and your balance hasn\'t caught up yet. Wait a few seconds and try again.');
     }
     throw e;
@@ -684,6 +698,7 @@ const sumIn = (plan) => plan.prevouts.reduce((n, c) => n + c.amount, 0n);
  * with fellBack (the reason) when that happened.
  */
 export async function schedule(walletId, prep, to, rate) {
+  await assertUnlocked();
   let { plan } = prep;
   let fellBack = null;
   if (prep.split) {
@@ -693,6 +708,7 @@ export async function schedule(walletId, prep, to, rate) {
       await recordOutgoing(walletId, prep.split, id, prep.plan.keys[0].address, rate);
       await updateOutgoing(walletId, id, { split: true });
     } catch (e) {
+      if (e.message === 'locked') throw e;
       fellBack = String(e.message || e);
       plan = prep.fallback;
     }
@@ -784,8 +800,9 @@ export async function lockBalances(walletId) {
   if (!list.length) return [];
   const r = await api(`utxos?addresses=${list.map((l) => l.address).join(',')}`);
   const sent = await outgoing(walletId);
+  const gone = await recentlySpent();   // moved a moment ago, perhaps not indexed yet
   return list.map((l) => {
-    const coins = (r.utxos[l.address] || []).filter((u) => !u.spent_in_mempool_by).map((u) => ({ txid: u.txid, vout: u.vout, amount: BigInt(u.amount) }));
+    const coins = (r.utxos[l.address] || []).filter((u) => !u.spent_in_mempool_by && !gone.has(`${u.txid}:${u.vout}`)).map((u) => ({ txid: u.txid, vout: u.vout, amount: BigInt(u.amount) }));
     const total = coins.reduce((n, c) => n + c.amount, 0n);
     const pending = !coins.length && sent.some((x) => x.txid === l.txid && x.status === 'pending');
     return { ...l, coins, total: pending ? BigInt(sent.find((x) => x.txid === l.txid).amount) : total, confirming: pending };
@@ -802,21 +819,35 @@ export function lockIsOpen(lock, tip, nowSeconds = Date.now() / 1000) {
 }
 
 // Moves a lock's coins (lockBalances' coins) to the wallet's receive address. Returns the transaction id.
+/**
+ * Moves a lock's coins back to the wallet once it's open: ONE coin per transaction (the largest first),
+ * so a lock that holds several needs one call per coin; `left` says how many remain. A lock's signatures
+ * (segwit v0, BIP-143) commit only to the amount of the coin each one signs, so a transaction spending
+ * several coins, with amounts from the explorer, could be made to pay more fee than shown, by a server
+ * that lied about the amounts over two attempts. With one coin, a wrong amount just makes it invalid.
+ */
 export async function unlock(walletId, wallet, state, lock, rate) {
+  await assertUnlocked();
   const key = lockKey(wallet.master, lock.index, NET);
-  const { tx, fee } = spendLock({ coins: lock.coins, script: hexToBytes(lock.script), locktime: lock.locktime, key, toScript: scriptFromAddress(state.receive, NET), feeRate: rate });
+  const coin = [...lock.coins].sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0))[0];
+  if (!coin) throw new Error('funds');
+  const { tx, fee } = spendLock({ coins: [coin], script: hexToBytes(lock.script), locktime: lock.locktime, key, toScript: scriptFromAddress(state.receive, NET), feeRate: rate });
   let r;
   try {
     r = await api('broadcast', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hex: bytesToHex(serialize(tx)) }) });
   } catch (e) {
-    if (/non-final|Locktime requirement/.test(e.message)) throw new Error('The lock hasn\'t passed yet for the network. Try again in a little while.');
+    if (/non-final|Locktime requirement/.test(reasonOf(e))) throw new Error('The lock hasn\'t passed yet for the network. Try again in a little while.');
     throw e;
   }
   if (r.txid !== txid(tx)) throw new Error('The node returned a different transaction id.');
-  const list = await locks(walletId);
-  const l = list.find((x) => x.address === lock.address);
-  if (l) { l.status = 'unlocked'; l.unlockedBy = r.txid; await saveLocks(walletId, list); }
-  return { txid: r.txid, fee, amount: lock.total - fee };
+  const left = lock.coins.length - 1;
+  if (!left) {
+    const list = await locks(walletId);
+    const l = list.find((x) => x.address === lock.address);
+    if (l) { l.status = 'unlocked'; l.unlockedBy = r.txid; await saveLocks(walletId, list); }
+  }
+  await rememberSpent(tx.inputs);
+  return { txid: r.txid, fee, amount: coin.amount - fee, left };
 }
 
 // Looks for a lock of this wallet with lock time `locktime` among the first 20 lock keys (after restoring

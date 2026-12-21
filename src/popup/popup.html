@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <svg class="sprite" width="0" height="0" aria-hidden="true">
     <symbol id="i-receive" viewBox="0 0 24 24"><path d="M17 7 7 17M7 9v8h8" /></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8" /></symbol>
     <symbol id="i-activity" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" /></symbol>
@@ -133,7 +133,7 @@
       <h1 data-pw-title>Create a password</h1>
       <p class="muted" data-pw-note>It unlocks your wallets on this device. It can't recover a wallet: only its backup can.</p>
       <label>Wallet name<input type="text" data-wallet-name autocomplete="off" maxlength="40" placeholder="Wallet 1" /></label>
-      <label><span data-pw-label>Password (at least 8 characters)</span><input type="password" data-pw autocomplete="new-password" /></label>
+      <label><span data-pw-label>Password (at least 12 characters)</span><input type="password" data-pw autocomplete="new-password" /></label>
       <label data-pw2-row>Confirm password<input type="password" data-pw2 autocomplete="new-password" /></label>
       <p class="error" data-pw-error hidden></p>
       <div class="actions">
@@ -155,6 +155,14 @@
 
     <!-- ======================================================== open wallet -->
     <section class="home" data-view="open" hidden>
+      <div class="card reminder" data-history-notice hidden>
+        <p class="strong">Clear Chrome's download history</p>
+        <p class="muted small">Before version 0.2.9, "Save to a file" left a copy of the saved recovery words or private key in Chrome's download history, even after the file was deleted. If you ever used it, open Chrome's downloads page and remove the entries named truenorth-wallet-recovery-words.txt and truenorth-wallet-core-key.txt (or use Clear all). If someone else may have used this computer or browser profile, move your NORTH to a new wallet.</p>
+        <div class="bar">
+          <button class="btn small" type="button" data-history-notice-done>Done</button>
+          <button class="btn small primary" type="button" data-history-notice-open>Open downloads</button>
+        </div>
+      </div>
       <div class="card reminder" data-backup-reminder hidden>
         <p class="strong" data-reminder-title>Back up this wallet</p>
         <p class="muted small" data-reminder-text></p>
@@ -280,8 +288,8 @@
       </div>
       <div class="card" data-bump-box hidden>
         <h2>Speed it up</h2>
-        <p class="muted small">Sends the same payment again with a higher fee, so a miner takes it sooner. Only one of the two can confirm; the payment still arrives once.</p>
-        <dl class="rows"><dt>New fee</dt><dd data-bump-fee></dd><dt>Fee rate</dt><dd data-bump-rate></dd></dl>
+        <p class="muted small">Sends the same payment again with a higher fee, taken from your change, so a miner takes it sooner. Only one of the two can confirm; the payment still arrives once.</p>
+        <dl class="rows"><dt>New fee</dt><dd data-bump-fee></dd><dt>Fee rate</dt><dd data-bump-rate></dd><dt data-bump-amount-row hidden>Recipient gets</dt><dd data-bump-amount hidden></dd></dl>
         <p class="warn" data-bump-warn hidden>This fee is unusually large for the amount sent. Only speed it up if you're sure.</p>
         <p class="error" data-bump-error hidden></p>
         <button class="btn primary" type="button" data-bump>Speed up</button>
@@ -426,7 +434,7 @@
         <h2 class="sub">Change password</h2>
         <form class="stack" data-cp-form>
           <input type="password" data-cp-old autocomplete="current-password" placeholder="Current password" aria-label="Current password" />
-          <input type="password" data-cp-new autocomplete="new-password" placeholder="New password (at least 8 characters)" aria-label="New password" />
+          <input type="password" data-cp-new autocomplete="new-password" placeholder="New password (at least 12 characters)" aria-label="New password" />
           <input type="password" data-cp-new2 autocomplete="new-password" placeholder="New password again" aria-label="New password again" />
           <p class="error" data-cp-error hidden></p>
           <p class="muted small" data-cp-done hidden>Password changed. It unlocks all your wallets from now on.</p>
