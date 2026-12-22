@@ -65,7 +65,8 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 - **Save to a file** writes your recovery words or private key to a file you choose to save. Keep it
   offline; anyone who gets the file can take your NORTH. Since version 0.2.9 the file's contents are not kept
   in Chrome's download history. Before 0.2.9 they were: if you saved a file with an older version, remove its
-  entry from Chrome's downloads page (chrome://downloads), or clear the download history.
+  entry from Chrome's downloads page (chrome://downloads), or click Clear downloads on the notice the
+  extension shows once after the update.
 - **Notifications** ("Received ... NORTH") are shown by your browser; nothing about them leaves your device.
 - **Copy** puts your public address on the clipboard, only when you click it.
 
@@ -77,6 +78,9 @@ Nothing is sent to the developer, Google or anyone else. The extension loads no 
 - **tnexplore.com**: to read balances and send payments, as above.
 - **A server you choose** (optional, asked for only when you choose it in Settings): the same, through that server.
 - **scripting**: to add the website-payments scripts to pages, only while website payments are on.
+- **Manage your downloads** (optional, asked for only if you click Clear downloads on the notice shown after
+  updating to 0.2.9, and given back straight away): to remove from Chrome's download history the entries left by
+  "Save to a file" in older versions. It removes only those entries, not the files, and nothing else.
 - **Read and change data on all websites** (optional, asked for only when you turn website payments on, and
   removed when you turn them off): so that any shop's "Pay with NORTH" button can open the extension. On web
   pages it only adds `window.truenorth` and watches for clicks on payment links; it doesn't read or send

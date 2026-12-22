@@ -390,7 +390,8 @@ async function markBackedUp() {
 q('[data-reminder-have]').addEventListener('click', markBackedUp);
 
 // Once, after updating from a version whose "Save to a file" left the file in Chrome's download history
-// (background.js sets the flag): how to remove it. The extension can't, without the downloads permission.
+// (background.js sets the flag): how to remove it, or "Clear downloads", which asks for the optional
+// downloads permission, erases only this extension's old entries and gives the permission back.
 async function showHistoryNotice() {
   const { notices } = await chrome.storage.local.get('notices');
   q('[data-history-notice]').hidden = !notices?.downloadHistory;
@@ -402,6 +403,33 @@ async function dismissHistoryNotice() {
 }
 q('[data-history-notice-done]').addEventListener('click', dismissHistoryNotice);
 q('[data-history-notice-open]').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://downloads/' }));
+
+// The old files' download addresses: a data: URL holding the file itself, which began like this whatever the
+// file was named or renamed to (saveWordsFile and the Core key file both start with the wallet's name).
+const OLD_SAVE = '^data:text/plain;charset=utf-8,TrueNorth%20Wallet%3A%20';
+q('[data-history-notice-clear]').addEventListener('click', async () => {
+  const out = q('[data-history-notice-result]');
+  // asked first, while the click still counts as the user's: Chrome shows its prompt only then
+  const granted = await chrome.permissions.request({ permissions: ['downloads'] }).catch(() => false);
+  if (!granted) {
+    out.textContent = 'Chrome didn\'t give the permission, so nothing was removed. You can remove them yourself: Open downloads.';
+    out.hidden = false;
+    return;
+  }
+  let n = 0;
+  try {
+    for (const d of await chrome.downloads.search({ urlRegex: OLD_SAVE })) {
+      if ((await chrome.downloads.erase({ id: d.id })).length) n++;
+    }
+  } finally {
+    await chrome.permissions.remove({ permissions: ['downloads'] }).catch(() => {});
+  }
+  out.textContent = n ? `Removed ${n} ${n === 1 ? 'entry' : 'entries'} from Chrome's download history.` : 'There were none in this browser profile\'s download history.';
+  out.hidden = false;
+  q('[data-history-notice-clear]').hidden = true;
+  const { notices = {} } = await chrome.storage.local.get('notices');
+  await chrome.storage.local.set({ notices: { ...notices, downloadHistory: false } });   // done: not shown again
+});
 q('[data-reminder-now]').addEventListener('click', () => show('settings'));
 
 // ---------------------------------------------------------------- the wallet list

@@ -157,10 +157,12 @@
     <section class="home" data-view="open" hidden>
       <div class="card reminder" data-history-notice hidden>
         <p class="strong">Clear Chrome's download history</p>
-        <p class="muted small">Before version 0.2.9, "Save to a file" left a copy of the saved recovery words or private key in Chrome's download history, even after the file was deleted. If you ever used it, open Chrome's downloads page and remove the entries named truenorth-wallet-recovery-words.txt and truenorth-wallet-core-key.txt (or use Clear all). If someone else may have used this computer or browser profile, move your NORTH to a new wallet.</p>
+        <p class="muted small">Before version 0.2.9, "Save to a file" left a copy of the saved recovery words or private key in Chrome's download history, even after the file was deleted. The extension can remove those entries for you: Chrome asks you once to let it manage downloads, it removes only its own entries (not your files or anything else), and then gives the permission back. If someone else may have used this computer or browser profile, move your NORTH to a new wallet.</p>
+        <p class="muted small" data-history-notice-result hidden></p>
         <div class="bar">
           <button class="btn small" type="button" data-history-notice-done>Done</button>
-          <button class="btn small primary" type="button" data-history-notice-open>Open downloads</button>
+          <button class="btn small" type="button" data-history-notice-open>Open downloads</button>
+          <button class="btn small primary" type="button" data-history-notice-clear>Clear downloads</button>
         </div>
       </div>
       <div class="card reminder" data-backup-reminder hidden>
