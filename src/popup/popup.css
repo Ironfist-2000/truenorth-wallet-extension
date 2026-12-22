@@ -260,3 +260,7 @@ input[type="date"] { color-scheme: light dark; }
 
 /* the icon sprite: no inline style (the pages' CSP allows only this stylesheet) */
 .sprite { position: absolute; }
+
+/* the download-history notice: Clear downloads across the whole bar, labels on one line */
+.bar .wide { grid-column: 1 / -1; }
+.btn.nowrap, .bar .wide { white-space: nowrap; }
