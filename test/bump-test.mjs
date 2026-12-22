@@ -3,7 +3,9 @@
 //   - a payment without change (its change would have been dust) can't be sped up: taking the fee from the
 //     amount would pay the recipient less than asked (Severka's L1: 1.00000000 NORTH from a 1.00000300 coin);
 //   - a payment sent with Max may pay the higher fee from the amount sent;
-//   - a refusal from the server shows only a known node reject code, or the HTTP status.
+//   - a refusal from the server shows only a known node reject code, or the HTTP status;
+//   - new passwords: 12 characters or more; letters only, or letters and digits, are fine (no symbol needed);
+//     refused: shorter, one repeated character, digits only, a common word on repeat.
 //   node test/bump-test.mjs
 import { build } from 'esbuild';
 import { mkdtempSync, rmSync } from 'fs';
@@ -12,11 +14,11 @@ import path from 'path';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'tnw-bump-'));
 await build({
-  stdin: { contents: "export { prepareBump } from './src/lib/wallet.js'; export { serverError } from './src/lib/server.js';", resolveDir: process.cwd() },
+  stdin: { contents: "export { prepareBump, passwordProblem } from './src/lib/wallet.js'; export { serverError } from './src/lib/server.js';", resolveDir: process.cwd() },
   bundle: true, format: 'esm', platform: 'neutral', outfile: path.join(dir, 'b.mjs'), logLevel: 'error',
   define: { __REGTEST__: 'true', __EXPLORER__: '"http://127.0.0.1:3399"' }, mainFields: ['module', 'main'],
 });
-const { prepareBump, serverError } = await import(path.join(dir, 'b.mjs'));
+const { prepareBump, passwordProblem, serverError } = await import(path.join(dir, 'b.mjs'));
 rmSync(dir, { recursive: true, force: true });
 
 let failures = 0;
@@ -49,6 +51,14 @@ const phish = serverError(400, { error: 'Your wallet must be re-verified at http
 ok('free text from the server is not shown', phish.message === 'The server refused this (HTTP 400).' && !phish.message.includes('evil'));
 ok('a made-up lower-case "code" is not shown', serverError(400, { reason: 'go-to-evil-example-to-reverify' }).message === 'The server refused this (HTTP 400).');
 ok('the full reason is kept for matching', /missing-inputs/.test(serverError(400, { reason: 'missing-inputs' }).reason));
+
+// passwords
+for (const pw of ['Mountain7River2', 'correcthorsebatterystaple', 'blue river coffee lamp', 'northern lights', 'Tr4in2Station']) {
+  ok(`password accepted: ${pw}`, passwordProblem(pw) === null, passwordProblem(pw) || '');
+}
+for (const pw of ['Short7pass', 'aaaaaaaaaaaaaa', 'abababababab', '123456789012', 'passwordpassword', 'password2024!', 'truenorth123']) {
+  ok(`password refused: ${pw}`, passwordProblem(pw) !== null);
+}
 
 console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
 process.exit(failures ? 1 : 0);

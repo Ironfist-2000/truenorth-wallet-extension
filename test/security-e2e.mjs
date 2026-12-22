@@ -211,6 +211,46 @@ try {
   ok('M1: the approval window asks for the password again after the auto-lock', await until(ap, '[data-step="unlock"]', null, 10000));
   ok('M1: and shows no payment ready', await ap.isHidden('[data-pay]'));
 
+  // ---- N3: the vault -- scrypt for new wallets; a vault from before 0.2.9 (PBKDF2) opens and moves to scrypt
+  const vaultOf = async () => (await worker.evaluate(() => chrome.storage.local.get('wallets'))).wallets.list[0].vault;
+  const v1 = await vaultOf();
+  ok('N3: a new wallet\'s vault uses scrypt (N 2^17, r 8, p 1)', v1.kdf === 'scrypt' && v1.N === 2 ** 17 && v1.r === 8 && v1.p === 1 && !v1.iterations, JSON.stringify({ ...v1, data: '…' }));
+  await worker.evaluate(async ({ words, pw }) => {
+    const { wallets } = await chrome.storage.local.get('wallets');
+    const enc = new TextEncoder(), b64 = (b) => btoa(String.fromCharCode(...b));
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(words)));
+    wallets.list[0].vault = { iterations: 600000, salt: b64(salt), iv: b64(iv), data: b64(data) };   // as 0.2.8 wrote it
+    await chrome.storage.local.set({ wallets });
+    await chrome.storage.session.remove(['unlocked', 'draft']);
+  }, { words: WORDS, pw: PW });
+  await p.goto(`${base}/popup.html`);
+  await p.waitForSelector('[data-view="locked"]:not([hidden])');
+  await p.fill('[data-unlock-pw]', PW);
+  await p.click('[data-unlock]');
+  ok('N3: a 0.2.8 vault still unlocks', await until(p, '[data-view="open"]', null, 30000));
+  const v2 = await vaultOf();
+  ok('N3: and is moved to scrypt on that unlock', v2.kdf === 'scrypt' && !v2.iterations);
+  await p.click('[data-to="settings"]');
+  await p.fill('[data-show-pw]', PW);
+  await p.click('[data-show-words]');
+  ok('N3: the moved vault holds the same words', await until(p, '[data-shown-words]', 'about') && (await p.$$eval('[data-shown-words] li', (l) => l.map((x) => x.textContent).join(' '))) === WORDS);
+  // a new password: a new salt; the old password no longer opens it
+  const NEW = 'security test pw two';
+  await p.fill('[data-cp-old]', PW); await p.fill('[data-cp-new]', NEW); await p.fill('[data-cp-new2]', NEW);
+  await p.click('[data-cp-form] button');
+  ok('N3: the password is changed', await until(p, '[data-cp-done]', null, 30000));
+  const v3 = await vaultOf();
+  ok('N3: with a new scrypt salt', v3.kdf === 'scrypt' && v3.salt !== v2.salt);
+  await worker.evaluate(() => chrome.storage.session.remove(['unlocked', 'draft']));
+  await p.waitForSelector('[data-view="locked"]:not([hidden])');
+  await p.fill('[data-unlock-pw]', PW); await p.click('[data-unlock]');
+  ok('N3: the old password is refused', await until(p, '[data-unlock-error]', 'Wrong password', 30000));
+  await p.fill('[data-unlock-pw]', NEW); await p.click('[data-unlock]');
+  ok('N3: the new one unlocks', await until(p, '[data-view="open"]', null, 30000));
+
   // ---- N2, N5: what the content script on websites can reach
   const read = await inContentScript('read');
   ok('N2: the content script can\'t read the encrypted wallets', read.startsWith('refused'), read);

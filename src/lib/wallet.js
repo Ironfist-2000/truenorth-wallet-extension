@@ -5,6 +5,7 @@
 // the API is called directly instead of through the site.
 import { deriveFromWords, wordsAreValid, normalizeWords, coreRestoreCommands, coreDescriptors, descriptorChecksum, addressFromXonly } from './northkeys.js';
 import { schnorr } from '@noble/curves/secp256k1.js';
+import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { bech32, bech32m } from '@scure/base';
 import { masterFromKey } from './coreimport.js';
 import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT, parseTx } from './northtx.js';
@@ -28,17 +29,20 @@ export const COINBASE_MATURITY = 100;
 // ---------------------------------------------------------------- the wallets (chrome.storage.local)
 //
 // Any number of wallets, each with a name the user chooses. Each wallet's secret -- its 12 words,
-// or a Core wallet's master private key (kind 'core') -- is encrypted on its own (PBKDF2-SHA-256,
-// 600,000 rounds, then AES-GCM, with its own salt), all under the one password the user unlocks
-// the extension with. The extension keeps no unencrypted copy on disk (a backup file the user saves is
+// or a Core wallet's master private key (kind 'core') -- is encrypted on its own with AES-256-GCM (its own
+// random IV), under a key from the one password the user unlocks the extension with: scrypt (N 2^17, r 8,
+// p 1: 128 MiB of memory per guess, which is what makes guessing a stolen copy's password slow). The wallets
+// share one scrypt salt, so unlocking runs scrypt once however many there are. Vaults from before 0.2.9 used
+// PBKDF2-SHA-256 (600,000 rounds, a salt per wallet): they still open, and are moved to scrypt on the next
+// unlock. The extension keeps no unencrypted copy on disk (a backup file the user saves is
 // theirs: see saveFile in popup.js, which keeps it out of Chrome's download history). Stored as
-//   wallets: { v: 2, active: <id>, list: [{ id, name, kind, net, address, vault: { iterations, salt, iv, data } }] }
+//   wallets: { v: 2, active: <id>, list: [{ id, name, kind, net, address, vault }] }
+// vault: { kdf: 'scrypt', N, r, p, salt, iv, data } (before 0.2.9: { iterations, salt, iv, data }).
 // where `address` is the wallet's first receive address (public; shown in the wallet list).
 // Version 1 kept a single wallet under `vault`; it becomes "Wallet 1".
 
 const WALLETS = 'wallets';
 const OLD_VAULT = 'vault';
-const ITERATIONS = 600000;
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
@@ -47,19 +51,45 @@ async function passwordKey(password, salt, iterations) {
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-async function seal(secret, password) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+const SCRYPT = { N: 2 ** 17, r: 8, p: 1 };
+// A fresh scrypt salt, for a first wallet or a new password.
+const newKdf = () => ({ kdf: 'scrypt', ...SCRYPT, salt: b64(crypto.getRandomValues(new Uint8Array(16))) });
+// The scrypt salt the saved wallets share, if any (a new wallet uses it too: one scrypt run unlocks all).
+const sharedKdf = (store) => {
+  const v = store.list.map((w) => w.vault).find((x) => x.kdf === 'scrypt');
+  return v ? { kdf: 'scrypt', N: v.N, r: v.r, p: v.p, salt: v.salt } : null;
+};
+
+/**
+ * The AES key for each vault from one password, with each scrypt result kept for the rest of the call, so
+ * wallets sharing a salt cost one run. Vault parameters come from storage: anything other than what this
+ * version writes, within sane bounds, is refused rather than run.
+ */
+function keyRing(password) {
+  const cache = new Map();
+  return (vault) => {
+    if (!vault.kdf) return passwordKey(password, unb64(vault.salt), vault.iterations);   // before 0.2.9
+    const { N, r, p } = vault;
+    if (vault.kdf !== 'scrypt' || !(N >= 2 ** 14 && N <= 2 ** 20 && r >= 1 && r <= 16 && p >= 1 && p <= 4)) throw new Error('unknown vault');
+    const id = `${vault.salt}/${N}/${r}/${p}`;
+    if (!cache.has(id)) {
+      cache.set(id, scryptAsync(new TextEncoder().encode(password), unb64(vault.salt), { N, r, p, dkLen: 32, maxmem: 2 ** 30 })
+        .then((raw) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])));
+    }
+    return cache.get(id);
+  };
+}
+
+async function seal(secret, ring, kdf) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await passwordKey(password, salt, ITERATIONS);
-  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(secret)));
-  return { iterations: ITERATIONS, salt: b64(salt), iv: b64(iv), data: b64(data) };
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await ring(kdf), new TextEncoder().encode(secret)));
+  return { ...kdf, iv: b64(iv), data: b64(data) };
 }
 
 // The secret, or null if the password is wrong (AES-GCM refuses anything but the right one).
-async function unseal(vault, password) {
+async function unseal(vault, ring) {
   try {
-    const key = await passwordKey(password, unb64(vault.salt), vault.iterations);
-    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(vault.iv) }, key, unb64(vault.data)));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(vault.iv) }, await ring(vault), unb64(vault.data)));
   } catch {
     return null;
   }
@@ -129,13 +159,34 @@ export async function hasVault() {
 // Every wallet's { kind, secret }, by id, or null if the password is wrong.
 export async function unlockAll(password) {
   const store = await load();
+  const ring = keyRing(password);
   const out = {};
   for (const w of store.list) {
-    const secret = await unseal(w.vault, password);
+    const secret = await unseal(w.vault, ring);
     if (secret === null) return null;
     out[w.id] = { kind: w.kind, secret };
   }
+  if (store.list.some((w) => !w.vault.kdf)) await toScrypt(out, ring).catch(() => {});   // tried again next time
   return out;
+}
+
+// Moves vaults from before 0.2.9 (PBKDF2) to scrypt, with the password just checked. Each new vault is opened
+// again before it's saved, and only vaults still as they were are replaced (in the store's lock, against a
+// fresh read), so a failure or another page's change at the same moment loses nothing.
+async function toScrypt(secrets, ring) {
+  await mutate(WALLETS, async (store) => {   // as stored: wallets of every network
+    if (!store?.list) return undefined;
+    const kdf = sharedKdf(store) || newKdf();
+    let changed = false;
+    for (const w of store.list) {
+      if (w.vault.kdf || !secrets[w.id]) continue;
+      const vault = await seal(secrets[w.id].secret, ring, kdf);
+      if ((await unseal(vault, ring)) !== secrets[w.id].secret) throw new Error('re-encryption check failed');
+      w.vault = vault;
+      changed = true;
+    }
+    return changed ? store : undefined;
+  });
 }
 
 // One wallet's { kind, secret } (the active one by default), or null if the password is wrong.
@@ -143,7 +194,7 @@ export async function openVault(password, id = null) {
   const store = await load();
   const w = store.list.find((x) => x.id === (id ?? store.active));
   if (!w) return null;
-  const secret = await unseal(w.vault, password);
+  const secret = await unseal(w.vault, keyRing(password));
   return secret === null ? null : { kind: w.kind, secret };
 }
 
@@ -156,11 +207,12 @@ export async function openVault(password, id = null) {
 export async function addWallet({ kind, secret }, password, { name = null, address = null, replaceAll = false, backedUp = false } = {}) {
   return changeStore(async (store) => {
     if (replaceAll) { store.list = []; store.active = null; }
-    if (store.list.length && (await unseal(store.list[0].vault, password)) === null) throw new Error('password');
+    const ring = keyRing(password);
+    if (store.list.length && (await unseal(store.list[0].vault, ring)) === null) throw new Error('password');
     if (address && store.list.some((w) => w.address === address)) throw new Error('duplicate');
     const id = crypto.randomUUID();
     const n = store.list.length + 1;
-    store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, backedUp, vault: await seal(secret, password) });
+    store.list.push({ id, name: (name || '').trim() || (kind === 'core' ? `Core wallet ${n}` : `Wallet ${n}`), kind, net: NET.hrp, address, backedUp, vault: await seal(secret, ring, sharedKdf(store) || newKdf()) });
     store.active = id;
     return id;
   });
@@ -195,12 +247,14 @@ export async function removeWallet(id) {
 export async function changePassword(current, next) {
   const done = await changeStore(async (store) => {
     const secrets = [];
+    const old = keyRing(current);
     for (const w of store.list) {
-      const secret = await unseal(w.vault, current);
+      const secret = await unseal(w.vault, old);
       if (secret === null) return false;
       secrets.push(secret);
     }
-    for (let i = 0; i < store.list.length; i++) store.list[i].vault = await seal(secrets[i], next);
+    const ring = keyRing(next), kdf = newKdf();   // a new salt with the new password
+    for (let i = 0; i < store.list.length; i++) store.list[i].vault = await seal(secrets[i], ring, kdf);
     return true;
   });
   return done === true;
