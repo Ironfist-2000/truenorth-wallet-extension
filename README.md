@@ -164,6 +164,21 @@ Core descriptor, and finding a lock from its date.
 - The developer account that publishes to the Chrome Web Store uses two-factor authentication; Chrome updates
   every user automatically, so that account is the most valuable thing to protect.
 
+## Check a release's signature
+
+Releases from 0.2.9 on are tagged with a signed tag (an SSH signature; earlier tags are unsigned). The key is
+in `allowed_signers` in this repository, and is the same one shown as a signing key on the GitHub and GitLab
+accounts:
+
+    SHA256:fs9ZVpxCQWytDv92O5G8h6jtVcnsw9fiWG0Vs8JULPE  (ed25519, ironfist_2000@proton.me)
+
+To check a tag without trusting either site, compare the key's fingerprint
+(`awk '{print $3, $4}' allowed_signers | ssh-keygen -lf -`) with the one above, then:
+
+    git -c gpg.ssh.allowedSignersFile=allowed_signers tag -v v<version>
+
+It should say `Good "git" signature for ironfist_2000@proton.me`.
+
 ## Check the store copy
 
     git checkout v<version>             # the version shown in chrome://extensions
