@@ -91,6 +91,41 @@ export function serialize(tx, withWitness = true) {
 
 export const txid = (tx) => bytesToHex(reversed(sha256(sha256(serialize(tx, false)))));
 
+/**
+ * A raw transaction's id and outputs ({ amount, script }), from its bytes alone. The id is computed here (from the
+ * serialization without witnesses), so a caller that compares it with the id it asked for knows the outputs are
+ * that transaction's, whoever supplied the bytes. Throws Error('bad transaction') on anything malformed.
+ */
+export function parseTx(bytes) {
+  let i = 0;
+  const take = (n) => { if (i + n > bytes.length) throw new Error('bad transaction'); const b = bytes.subarray(i, i + n); i += n; return b; };
+  const varint = () => {
+    const f = take(1)[0];
+    const v = f < 0xfd ? f : f === 0xfd ? new DataView(take(2).slice().buffer).getUint16(0, true) : f === 0xfe ? new DataView(take(4).slice().buffer).getUint32(0, true) : Number(new DataView(take(8).slice().buffer).getBigUint64(0, true));
+    if (v > bytes.length) throw new Error('bad transaction');
+    return v;
+  };
+  const version = take(4);
+  const segwit = bytes[i] === 0x00 && bytes[i + 1] === 0x01;
+  if (segwit) i += 2;
+  const start = i;
+  const nIn = varint();
+  if (!nIn) throw new Error('bad transaction');
+  for (let k = 0; k < nIn; k++) { take(36); take(varint()); take(4); }
+  const nOut = varint();
+  const outputs = [];
+  for (let k = 0; k < nOut; k++) {
+    const amount = new DataView(take(8).slice().buffer).getBigUint64(0, true);
+    outputs.push({ amount, script: take(varint()).slice() });
+  }
+  const end = i;
+  if (segwit) for (let k = 0; k < nIn; k++) { const n = varint(); for (let j = 0; j < n; j++) take(varint()); }
+  const locktime = take(4);
+  if (i !== bytes.length) throw new Error('bad transaction');
+  const stripped = concat(version, bytes.subarray(start, end), locktime);
+  return { txid: bytesToHex(reversed(sha256(sha256(stripped)))), outputs };
+}
+
 // BIP-341 signature hash for a key-path spend of input `index`, SIGHASH_DEFAULT.
 // prevouts[k] = { amount, script } of the output input k spends.
 export function sighash(tx, index, prevouts) {

@@ -44,11 +44,12 @@ async function utxosOf(addresses) {
     used.add(a);
     const confirmations = height - u.height + 1;
     const by = spending.find((s) => s.txid === u.txid && s.vout === u.vout)?.spendingtxid || null;
-    out[a].push({ txid: u.txid, vout: u.vout, amount: Math.round(u.amount * 1e8), height: u.height, confirmations, coinbase: u.coinbase,
+    out[a].push({ txid: u.txid, vout: u.vout, amount: Math.round(u.amount * 1e8) - (a === lowered ? 1000 : 0), height: u.height, confirmations, coinbase: u.coinbase,
       spendable: !by && (!u.coinbase || confirmations >= 100), spent_in_mempool_by: by });
   }
   return { indexed_height: height, tip: height, indexing: false, utxos: out };
 }
+let lowered = null;   // an address whose coins this stand-in reports 1,000 miettes short (a lying server)
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${EXPLORER_PORT}`);
   const json = (body, status = 200) => { res.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(body)); };
@@ -59,6 +60,10 @@ const server = createServer(async (req, res) => {
       const a = url.searchParams.get('addresses').split(',');
       const u = await utxosOf(a);
       return json({ indexed_height: u.tip, tip: u.tip, indexing: false, activity: Object.fromEntries(a.map((x) => [x, { tx_count: used.has(x) ? 1 : 0, balance: u.utxos[x].reduce((n, c) => n + c.amount, 0) }])) });
+    }
+    if (p.startsWith('/api/tx/')) {   // the explorer's own API: the transaction with its raw bytes
+      try { const t = cliJson('getrawtransaction', p.split('/').pop(), 'true'); return json({ txid: t.txid, hex: t.hex }); }
+      catch { return json({ success: false }); }
     }
     if (p.endsWith('/wallet/fees')) return json({ unit: 'miettes per vbyte', fast: 3, normal: 2, minimum: 1 });
     if (p.includes('/wallet/tx/')) {
@@ -285,6 +290,36 @@ try {
   await until(seller.p, '[data-e-review]');
   await seller.p.click('[data-e-sign]');
   ok('re-sending a spent request says it was already paid out', await until(seller.p, '[data-e-req-error]', 'already been paid out'), await seller.p.textContent('[data-e-req-error]'));
+
+  // ---- 7. a payout spending two coins: their amounts are checked against the transactions that made them, as
+  // segwit v0 signatures commit only to each one's own amount
+  w('sendtoaddress', escrow.address, '2'); w('sendtoaddress', escrow.address, '3'); mine(1);
+  await buyer.openEscrow();
+  ok('two new coins: 5 NORTH in the escrow', await until(buyer.p, `[data-escrows] li[data-escrow="${escrow.address}"] .num`, '5'));
+  lowered = escrow.address;
+  await buyer.openEscrow();
+  await buyer.p.click(`[data-e-payout="${escrow.address}"]`);
+  await buyer.p.fill('[data-e-to]', seller.address);
+  await buyer.p.fill('[data-e-amount]', '4');
+  await buyer.p.click('[data-e-pay-go]');
+  ok('a server under-reporting the amounts: the payout isn\'t signed', await until(buyer.p, '[data-e-pay-error]', 'don\'t match the blockchain'), await buyer.p.textContent('[data-e-pay-error]'));
+  lowered = null;
+  await buyer.openEscrow();
+  await buyer.p.click(`[data-e-payout="${escrow.address}"]`);
+  await buyer.p.fill('[data-e-to]', seller.address);
+  await buyer.p.fill('[data-e-amount]', '4');
+  await buyer.p.click('[data-e-pay-go]');
+  ok('an honest server: the request is made', await until(buyer.p, '[data-e-request-sum]', 'Pays 4 NORTH'));
+  const two = await buyer.p.inputValue('[data-e-request]');
+  ok('it spends both coins', JSON.parse(unb64u(two.slice('truenorth-escrow-request:'.length))).inputs.length === 2);
+  await seller.openEscrow();
+  await seller.p.fill('[data-e-req-in]', two);
+  await seller.p.click('[data-e-req-read]');
+  ok('the seller\'s wallet checks the amounts too, and shows the review', await until(seller.p, '[data-e-review]'));
+  await seller.p.click('[data-e-sign]');
+  ok('signed by both and sent', await until(seller.p, '[data-e-sent]', 'Paid out of the escrow'));
+  const t3 = cliJson('decoderawtransaction', cli('getrawtransaction', cliJson('getrawmempool')[0]));
+  ok('two inputs, 4 NORTH to the seller', t3.vin.length === 2 && t3.vout.some((o) => o.value === 4 && o.scriptPubKey.address === seller.address));
 
   ok('no page errors', errors.length === 0, errors.join(' | '));
 } catch (e) {

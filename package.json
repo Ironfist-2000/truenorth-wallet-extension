@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:regtest": "node scripts/build.mjs --regtest",
-    "test": "node test/vectors-test.mjs && node test/keys-test.mjs && node test/coinselect-test.mjs && node test/bump-test.mjs",
+    "test": "node test/vectors-test.mjs && node test/keys-test.mjs && node test/coinselect-test.mjs && node test/bump-test.mjs && node test/parsetx-test.mjs",
     "test:e2e": "node test/e2e.mjs",
     "package": "node scripts/package.mjs",
     "verify-store": "node scripts/verify-store.mjs"

@@ -7,7 +7,7 @@ import { deriveFromWords, wordsAreValid, normalizeWords, coreRestoreCommands, co
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { bech32, bech32m } from '@scure/base';
 import { masterFromKey } from './coreimport.js';
-import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT } from './northtx.js';
+import { buildPayment, signTransaction, serialize, txid, scriptFromAddress, bytesToHex, hexToBytes, vsize, DUST_LIMIT, parseTx } from './northtx.js';
 import { NET } from '../config.js';
 import { serverUrl, serverError, reasonOf } from './server.js';
 import { outgoing, scheduled, updateScheduled, forgetWallet, locks, escrows, escrowInvites, escrowJoins, escrowRequests, mutate, changeOutgoing, changeScheduled, changeLocks, changeEscrows, changeEscrowInvites, changeEscrowJoins, changeEscrowRequests } from './records.js';
@@ -647,6 +647,37 @@ export async function escrowHistory(walletId, escrow) {
 }
 
 /**
+ * Checks the amounts of the escrow coins a payout spends against the transactions that made them, fetched as raw
+ * bytes from the server's explorer API and checked here by their id. Needed when a payout spends more than one coin:
+ * an escrow's signatures (segwit v0, BIP-143) commit only to the amount of the coin each one signs, so amounts from
+ * the server, wrong in different ways on different attempts, could add up to a valid payout that pays more fee than
+ * shown. With one coin, a wrong amount only makes the payout invalid, so there's nothing to check.
+ */
+async function checkEscrowCoins(coins, script) {
+  if (coins.length < 2) return;
+  const base = await serverUrl();
+  const want = bytesToHex(E.escrowOutputScript(script));
+  const txs = new Map();
+  for (const c of coins) {
+    if (!txs.has(c.txid)) {
+      let tx;
+      try {
+        const res = await fetch(`${base}/api/tx/${c.txid}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+        tx = parseTx(hexToBytes(String((await res.json()).hex || '')));
+      } catch {
+        throw new Error('The server couldn\'t confirm the amounts of this escrow\'s coins, which is needed for a payout that spends more than one. Try again shortly.');
+      }
+      if (tx.txid !== c.txid) throw new Error('The server sent the wrong transaction for one of this escrow\'s coins, so it isn\'t safe to sign. Try again later, or choose another server in Settings.');
+      txs.set(c.txid, tx);
+    }
+    const out = txs.get(c.txid).outputs[c.vout];
+    if (!out || out.amount !== BigInt(c.amount) || bytesToHex(out.script) !== want) {
+      throw new Error('The coin amounts for this payout don\'t match the blockchain, so it isn\'t safe to sign. Try again later, or choose another server in Settings.');
+    }
+  }
+}
+
+/**
  * Prepares a payout from an escrow (escrowBalances' entry) to `toAddress` and signs it with this wallet's key.
  * Returns { request (text for a co-signer), amount, fee, change }.
  */
@@ -654,6 +685,7 @@ export async function prepareEscrowPayout(wallet, escrow, toAddress, amount, rat
   await assertUnlocked();   // it signs (the first of two signatures)
   const script = hexToBytes(escrow.script);
   const p = E.preparePayout({ coins: escrow.coins, script, toScript: scriptFromAddress(toAddress, NET), amount, feeRate: rate });
+  await checkEscrowCoins(p.coins, script);
   const key = E.escrowKey(wallet.master, NET);
   const req = {
     v: 1, escrow: escrow.address, script: escrow.script,
@@ -684,6 +716,7 @@ export async function readEscrowRequest(walletId, wallet, text) {
   if (!escrow.keys.includes(r.signer) || r.signer === myEscrowKey(wallet)) throw new Error('This request isn\'t signed by one of the other two people in the escrow.');
   const signatures = r.signatures.map(hexToBytes);
   if (!E.checkSignatures(prepared, script, signer, signatures)) throw new Error('This request has been changed since it was signed, so it can\'t be used. Ask for a new one.');
+  await checkEscrowCoins(prepared.coins, script);   // the amounts came from the other person's server
   const back = bytesToHex(E.escrowOutputScript(script));
   const total = prepared.coins.reduce((n, c) => n + c.amount, 0n);
   const outs = prepared.tx.outputs;
