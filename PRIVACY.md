@@ -10,7 +10,7 @@ analytics and no tracking. This page says what it keeps, what it sends, and to w
 ## What stays on your device
 
 - **Your wallets' secrets** (12 recovery words, or an imported TrueNorth Core wallet's private key), each
-  encrypted with your password (PBKDF2-SHA-256, 600,000 rounds, then AES-GCM) in the browser's extension
+  encrypted with your password (scrypt, which takes 128 MiB of memory per guess, then AES-256-GCM) in the browser's extension
   storage. Without your password they can't be read, by us or anyone else. Nobody can recover them for you.
 - **While the wallet is unlocked**, the decrypted secrets are kept in the browser's memory only (not on
   disk), readable only by the extension's own pages, and cleared when it locks, auto-locks or the browser

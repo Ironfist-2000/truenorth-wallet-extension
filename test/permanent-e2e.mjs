@@ -210,7 +210,7 @@ try {
   await p.click('[data-to="settings"]');
   await p.waitForSelector('[data-view="settings"]:not([hidden])');
   await p.click('[data-perm-clear]');
-  ok('removed', await p.isHidden('[data-perm-current]'));
+  ok('removed', await p.waitForSelector('[data-perm-current]', { state: 'hidden', timeout: 10000 }).then(() => true, () => false));
   await p.click('[data-view="settings"] [data-to="open"]');
   await reopen(); await p.click('[data-tab="send"]');
   ok('no permanent address: the box is gone again', await p.isHidden('[data-to-permanent-row]'));

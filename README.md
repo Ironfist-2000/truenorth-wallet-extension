@@ -127,10 +127,11 @@ Core descriptor, and finding a lock from its date.
 
 ## Security notes
 
-- Each wallet's words or Core key is stored only encrypted (PBKDF2-SHA-256 600,000 rounds, AES-GCM, its own salt),
-  all under one password (at least 12 characters for a new one), in `chrome.storage.local`, which only the
-  extension's own pages can read (not its content script on websites). A single-wallet install from before is
-  migrated as "Wallet 1".
+- Each wallet's words or Core key is stored only encrypted (scrypt N 2^17, r 8, p 1, then AES-256-GCM with its own IV;
+  vaults from before 0.2.9, PBKDF2-SHA-256 600,000 rounds, move to scrypt at the next unlock),
+  all under one password (at least 12 characters for a new one; no symbols needed, a few words work well), in
+  `chrome.storage.local`, which only the extension's own pages can read (not its content script on websites).
+  A single-wallet install from before is migrated as "Wallet 1".
 - While unlocked, the words are held in `chrome.storage.session` (memory only, cleared when the browser closes,
   readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use). Locking, or the
   auto-lock, also clears every open page of the extension: the wallet in a tab and any approval window.
