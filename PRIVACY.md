@@ -1,6 +1,6 @@
 # Privacy policy: TrueNorth Wallet (Chrome extension)
 
-Last updated: 3 December 2026
+Last updated: 21 December 2026
 
 Also published at https://www.tncoin.xyz/wallet-extension/privacy/ (the address the Chrome Web Store listing uses).
 
@@ -23,6 +23,8 @@ analytics and no tracking. This page says what it keeps, what it sends, and to w
   unencrypted, as it needs no key to send: anyone who could read the extension's storage could send it
   too, but only to its recipient and not before its time, which is what it's for.
 - **Locked coins**: each lock's address, lock time and number (public details; no key).
+- **Escrows**: each escrow's name, address, script and its three people's public escrow keys, names and
+  payout addresses (no private keys), and the payouts this wallet signed for it.
 
 Removing a wallet, or uninstalling the extension, deletes what it kept (but not a backup file you saved, nor,
 before version 0.2.9, its entry in Chrome's download history: see below). Your NORTH stays on the
@@ -40,12 +42,21 @@ instead. To show balances and history, find your coins and send payments, it sen
 - **signed transactions** you approve, to be passed to the TrueNorth network, including scheduled payments,
   which the background sends when their time comes (checking every 2 minutes, even while locked);
 - the addresses of your **locked coins**, to show them and to find a lock again;
+- the addresses of your **escrows**, and the transactions that paid them, to show their coins and check a
+  payout's amounts against the blockchain;
 - requests for fee rates and the status of transactions.
 
 Like any web server, the server sees the IP address your requests come from. It does not receive your
 recovery words, private keys or password: those never leave your device, and payments are signed inside
 the extension. Addresses and transactions are public on the blockchain anyway; what the server could learn
 is that these addresses are looked up together, from your IP address.
+
+**The escrow relay.** If you invite people to an escrow or pay out of one through the relay (rather than copying
+the details or the request yourself), the extension also uses the escrow relay on the same server
+(`/escrow-relay`; Settings can name another relay or turn it off). Each message is encrypted inside the extension
+to the recipient's escrow key and signed by yours: the relay can't read it, and sees only which escrow key it is
+for, its size, when it was sent, and your IP address. It holds no keys and no coins. Messages are deleted once
+the recipient's wallet has read them, and after 30 days at most.
 
 Nothing is sent to the developer, Google or anyone else. The extension loads no remote code.
 
@@ -92,5 +103,5 @@ If this policy changes, the new version will be published at the address above a
 repository, with the date at the top. Questions or concerns: email ironfist_2000@proton.me, or open an issue at
 https://gitlab.com/ironfist-2000/truenorth-wallet-extension (also on GitHub, Ironfist-2000/truenorth-wallet-extension).
 
-The extension's code is open source (MIT). Its developers have reviewed it for security, but it has not yet
-been independently audited.
+The extension's code is open source (MIT). Its developers have reviewed it for security, and it was reviewed
+independently in December 2026 (the issues found are fixed in 0.2.9). It has not had a paid professional audit.

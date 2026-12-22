@@ -57,6 +57,15 @@ A **permanent address** (Settings) is one address of the wallet that payments re
 balance stays in one place, for example when the address is published. With one set, sending offers "Return the
 change to my permanent address", ticked by default (it must be one of the wallet's own addresses).
 
+**Escrow** (Send > Escrow) holds NORTH in a 2-of-3 multisig between three people, for example a buyer, a seller
+and a referee: any two of them can pay it out, none can alone. Each wallet has an escrow key
+(`m/88'/coin'/0'/4/0`); the escrow is `wsh(sortedmulti(2, the three keys))`, so TrueNorth Core can watch and spend
+it too. One person creates it, the others add it, and a payout is prepared by one and checked and signed by
+another, who sees exactly what it pays before signing. Like locked coins it is a P2WSH (ECDSA) address, not P2QRH,
+and the app says so. Invitations and payout requests can go through the **escrow relay** on the explorer's server
+(encrypted to the recipient's escrow key; the relay can't read them), or be copied and pasted by hand. Funded
+escrows are listed at the top of Activity for all three people.
+
 It can also **import a TrueNorth Core wallet**: paste the output of `listdescriptors true` and the extension takes
 the wallet's master key from its `qrh(...)` descriptors, so it sees and spends the same `north1z…` coins as Core
 (Core's default address type; older types stay in Core). Such a wallet has no recovery words: its backup is the

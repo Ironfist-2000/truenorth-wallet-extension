@@ -19,7 +19,7 @@ A self-custody NORTH wallet: keys stay on your device, payments are signed local
 ```text
 YOUR KEYS STAY ON YOUR DEVICE
 • A wallet is 12 recovery words, created and kept on your computer.
-• Each wallet is encrypted with your password (PBKDF2-SHA-256, 600,000 rounds, then AES-GCM).
+• Each wallet is encrypted with your password (scrypt, then AES-256-GCM).
 • Payments are built and signed inside the extension. Only public addresses and signed payments ever leave your device.
 • Nobody, including the developer, can recover a wallet for you: write your words down, or save them to a file and keep it offline.
 
@@ -34,6 +34,10 @@ PLAN AHEAD
 • Send later: schedule a payment for a date or a block. The wallet sends it when the time comes, and you can cancel it until then.
 • Locked coins: put NORTH out of reach, even your own, until a date or block. The network enforces it.
 • A permanent address: return your change to one address of yours, so its balance stays in one place.
+
+ESCROW
+• Hold NORTH in a 2-of-3 escrow between a buyer, a seller and a referee: any two can pay it out, nobody can alone.
+• Invite the others and send payout requests through an encrypted relay, or copy them by hand. Every signer sees exactly what a payout pays before signing.
 
 PAY ON WEBSITES
 • Shops can show a "Pay with NORTH" button. The extension opens its own window with the shop, the amount and the address, and nothing is sent unless you click Pay.
@@ -64,6 +68,7 @@ A wallet for the NORTH cryptocurrency: create or import wallets, receive and sen
 | alarms | Locks the wallet after the chosen idle time, and checks for incoming payments every 2 minutes (if the user leaves notifications on). |
 | notifications | Tells the user when NORTH arrives in one of their wallets. Can be turned off in Settings. |
 | scripting | Registers the two website-payment scripts (provider.js and bridge.js, both bundled in the extension) with chrome.scripting, only after the user turns on "Let websites request NORTH payments" in Settings, and unregisters them when it's turned off. Nothing runs on any website by default. The scripts add window.truenorth so a shop's "Pay with NORTH" button can ask for a payment, and watch for clicks on truenorth: payment links; every request opens the extension's own approval window, where the user decides. No remote code is injected. |
+| downloads (optional) | Never granted at install. Requested only if the user clicks "Clear downloads" on a one-time notice after updating to 0.2.9, to remove from Chrome's download history the entries that "Save to a file" left in earlier versions (identified by their content, which starts "TrueNorth Wallet:"). Nothing else is read or removed, files are not touched, and the permission is given back straight away. |
 | Host permission (one box covers both the install-time and the optional ones) | https://tnexplore.com/* is the community TrueNorth explorer: the extension reads balances, coins and history for the wallet's own public addresses, gets fee rates, and broadcasts payments the user has signed. No other data is sent. Optional host permissions (https://*/*, http://localhost/*, http://127.0.0.1/*) are never granted at install. They are requested only when the user turns on "Let websites request NORTH payments" in Settings (and removed when it is turned off), so a shop's "Pay with NORTH" button can reach the wallet: the scripts add window.truenorth (a request-a-payment call) and watch for clicks on truenorth: payment links, and read or send nothing else; every request opens the extension's own approval window, where the user decides. The same optional permission is requested for a single address if the user chooses another explorer server in Settings. |
 
 **Remote code:** No, I am not using remote code. (Everything is bundled; the extension loads no scripts from anywhere.)
