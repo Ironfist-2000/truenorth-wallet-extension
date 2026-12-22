@@ -50,7 +50,7 @@ PRIVACY
 
 **Official URL:** none. (It only accepts a site verified in Google Search Console, which github.com can't be.)
 **Homepage URL:** https://gitlab.com/ironfist-2000/truenorth-wallet-extension
-**Support URL:** https://gitlab.com/ironfist-2000/truenorth-wallet-extension/-/issues (reading needs no account; reporting needs a free GitLab account, or use the contact email in the privacy policy)
+**Support URL:** https://github.com/Ironfist-2000/truenorth-wallet-extension/issues (opens without an account; reporting needs a free GitHub account, or use the contact email in the privacy policy). Not GitLab's issues page: it shows "not found" to visitors who aren't signed in, so the store's check fails.
 
 ## Privacy practices tab
 
