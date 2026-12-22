@@ -173,10 +173,22 @@ try {
   ok('L3: a refusal shows as the server refusing, with its HTTP status', shown && text.includes('HTTP 400'), text);
   ok('L3: none of the server\'s own words', !/evil|recovery|re-verified/i.test(text));
 
-  // ---- the one-time notice about the download history
+  // ---- the one-time notice about the download history, and Clear downloads
+  // a download as 0.2.8 made it (a data: URL holding the file), and an unrelated one that must stay
+  const oldSave = (href, name) => p.evaluate(([href, name]) => Object.assign(document.createElement('a'), { href, download: name }).click(), [href, name]);
+  const d1 = p.waitForEvent('download');
+  await oldSave(`data:text/plain;charset=utf-8,${encodeURIComponent(`TrueNorth Wallet: recovery words\r\n 1. ${WORDS.split(' ')[0]}`)}`, 'renamed-backup.txt');
+  await (await d1).path();
+  const d2 = p.waitForEvent('download');
+  await oldSave('data:text/plain;charset=utf-8,shopping%20list', 'list.txt');
+  await (await d2).path();
   await worker.evaluate(() => chrome.storage.local.set({ notices: { downloadHistory: true } }));
   await p.goto(`${base}/popup.html`);
   ok('notice: shown after updating from an older version', await until(p, '[data-history-notice]', 'download history'));
+  await p.click('[data-history-notice-clear]');
+  ok('notice: Clear downloads removes the old entry', await until(p, '[data-history-notice-result]', 'Removed 1 entry'), await p.textContent('[data-history-notice-result]'));
+  const left = await p.evaluate(async () => (await chrome.downloads.search({})).map((d) => d.url.slice(0, 40)));
+  ok('notice: other downloads are left alone', left.some((u) => u.includes('shopping')) && !left.some((u) => u.includes('TrueNorth')), JSON.stringify(left));
   await p.click('[data-history-notice-done]');
   await p.goto(`${base}/popup.html`);
   await p.waitForSelector('[data-view="open"]:not([hidden])', { timeout: 30000 });
@@ -272,7 +284,7 @@ try {
 c=sqlite3.connect(sys.argv[1])
 print(json.dumps([r[0] for r in c.execute('select url from downloads_url_chains')] + [r[0] for r in c.execute('select current_path||target_path from downloads')]))`, path.join(profile, 'Default', 'History')]).toString());
     ok('H1: Chrome recorded the download', rows.some((u) => u.startsWith('blob:chrome-extension://')), rows.join(' ').slice(0, 120));
-    ok('H1: no data: URL and none of the words in the download history', !rows.some((u) => u.startsWith('data:') || /abandon/.test(u)));
+    ok('H1: none of the wallet\'s files or words in the download history (after Clear downloads)', !rows.some((u) => /TrueNorth%20Wallet|abandon/.test(u)) && rows.some((u) => u.includes('shopping')));
   } catch (e) { ok('H1: download history readable', false, String(e.message || e).slice(0, 200)); }
   server.close();
   node.kill();

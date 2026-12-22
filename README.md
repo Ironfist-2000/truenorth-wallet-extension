@@ -136,10 +136,13 @@ Core descriptor, and finding a lock from its date.
   readable only by the extension's own pages) until the auto-lock alarm (15 minutes without use). Locking, or the
   auto-lock, also clears every open page of the extension: the wallet in a tab and any approval window.
 - "Save to a file" downloads from a `blob:` link, revoked at once, so the file's contents are not kept in Chrome's
-  download history. (Before 0.2.9 it used a `data:` link, which left them there; 0.2.9 says once how to clear it.)
+  download history. (Before 0.2.9 it used a `data:` link, which left them there; 0.2.9 shows a notice once, whose
+  Clear downloads button removes those entries, asking for the optional `downloads` permission and giving it
+  back straight away.)
 - Everything is bundled; the extension loads no remote code, and its pages have a strict content security
   policy. Permissions: `storage`, `alarms`, `notifications`, `scripting` (only for website payments), and the
-  explorer's host. Optional, asked for only when used: a server chosen in Settings, and access to websites
+  explorer's host. Optional, asked for only when used: `downloads` (Clear downloads, above), a server chosen in
+  Settings, and access to websites
   (`https://*/*`) while website payments are on. With website payments on, a site can tell that the extension is
   installed (it sees `window.truenorth`).
 - What the explorer (tnexplore.com, run by this extension's developer, or a server you choose) can and can't do.
